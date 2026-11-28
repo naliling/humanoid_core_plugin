@@ -70,9 +70,6 @@ def persona_relation_identity(persona: Any) -> str:
     if not persona_id:
         return ""
     return f"persona-id:{persona_id}"
-    if not persona_id:
-        return ""
-    return ""
 
 
 def truncate(text: str, limit: int = PERSONA_PROMPT_MAX) -> str:

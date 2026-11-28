@@ -28,6 +28,26 @@ class PersonaRelationScopeTest(unittest.TestCase):
         different.bind_persona("bob", "Bob")
         self.assertIsNone(different.get_user("42", "nickname"))
 
+    def test_same_display_name_does_not_merge_distinct_persona_ids(self):
+        data = {"roles": {}, "persona_relations": {}, "persona_legacy_migrations": {}}
+        first = RoleScope(data, "bot-a")
+        first_persona = Persona(name="Companion", persona_id="persona-a")
+        first.bind_persona(persona_relation_identity(first_persona), first_persona.name)
+        first.update_user("42", nickname="first")
+
+        second = RoleScope(data, "bot-b")
+        second_persona = Persona(name="Companion", persona_id="persona-b")
+        second.bind_persona(persona_relation_identity(second_persona), second_persona.name)
+        self.assertIsNone(second.get_user("42", "nickname"))
+        second.update_user("42", nickname="second")
+
+        self.assertEqual(first.get_user("42", "nickname"), "first")
+        self.assertEqual(second.get_user("42", "nickname"), "second")
+        self.assertEqual(
+            set(data["persona_relations"]),
+            {"persona-id:persona-a", "persona-id:persona-b"},
+        )
+
     def test_old_name_bucket_is_copied_once_and_preserved(self):
         data = {
             "roles": {},
