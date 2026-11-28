@@ -70,6 +70,7 @@ _CONTAINER_FIELDS: dict[str, type] = {
     "roles": dict,
     "persona_relations": dict,
     "persona_legacy_migrations": dict,
+    "role_accounts": dict,
 }
 
 # 旧版单角色结构里属于“角色自身”的字段。
@@ -111,6 +112,7 @@ def default_state(today: str = "", cycle_day: int = 1) -> dict[str, Any]:
         "roles": {},
         "persona_relations": {},
         "persona_legacy_migrations": {},
+        "role_accounts": {},
     }
 
 
@@ -495,7 +497,7 @@ class StateStore:
 
         # 顶层严格限制为角色 self、persona 关系档案及其迁移标记。
         allowed_top = {
-            "_state_version", "roles", "persona_relations",
+            "_state_version", "roles", "persona_relations", "role_accounts",
             "persona_legacy_migrations",
         }
         unknown = [key for key in state if key not in allowed_top]

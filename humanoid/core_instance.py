@@ -928,8 +928,8 @@ class HumanoidCoreInstance:
         self._log.info(f"{LOG_PREFIX} 角色 {self.role_id} 认出了人设「{persona.label}」，重排今日日程")
         self.schedule.request_refresh(force=True, ignore_cooldown=True)
 
-    def bind_persona_relation(self, persona_id: str, display_name: str = "", legacy_owners=None) -> bool:
-        return self._scope.bind_persona(persona_id, display_name, legacy_owners)
+    def bind_persona_relation(self, persona_id: str, display_name: str = "", legacy_owners=None, legacy_relation_key: str = "", user_id: str = "") -> bool:
+        return self._scope.bind_persona(persona_id, display_name, legacy_owners, legacy_relation_key, user_id)
 
     def persona_legacy_sources(self) -> dict[str, str]:
         """Return unmigrated role archives and their persisted last UMO, if any."""

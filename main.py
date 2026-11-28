@@ -48,7 +48,7 @@ from .humanoid.diagnostics import config_error_banner, note_reason
 from .humanoid import closing as _closing
 from .humanoid.engine import HumanoidEngine
 from .humanoid.llm import CallGate, LLMGateway, ProviderResolver
-from .humanoid.persona import EMPTY, PersonaSource, persona_relation_identity
+from .humanoid.persona import EMPTY, PersonaSource, legacy_persona_relation_identity, persona_relation_identity
 from .humanoid.role_manager import RoleManager
 from .humanoid.state import StateStore
 from .humanoid.clock import Clock
@@ -1798,7 +1798,7 @@ class HumanoidCore(Star):
             if persona is None and source is not None and umo and source.umo_for(role_id) == umo:
                 persona = source.cached_persona(role_id)
             core.bind_persona_relation(
-                persona_relation_identity(persona), getattr(persona, "name", "") or ""
+                persona_relation_identity(persona), getattr(persona, "name", "") or "", legacy_relation_key=legacy_persona_relation_identity(persona), user_id=self._sender(event)
             )
         except Exception as exc:
             logger.debug(f"{LOG_PREFIX} 人格关系作用域绑定失败，保持本角色档案: {exc}")
@@ -3500,6 +3500,8 @@ class HumanoidCore(Star):
                 persona_relation_identity(persona),
                 getattr(persona, "name", "") or "",
                 legacy_owners,
+                legacy_relation_key=legacy_persona_relation_identity(persona),
+                user_id=self._sender(event),
             )
             # 自动认定称呼：只在这个人还没有任何称呼时填一次，之后换名片也不会改口；
             # 用户 /叫我 设过的更碰不到。纯图片消息也带名字，所以放在正文判空之前。

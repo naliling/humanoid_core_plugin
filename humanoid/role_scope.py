@@ -104,11 +104,32 @@ class RoleScope:
         persona_id: str,
         display_name: str = "",
         legacy_owners: Optional[dict[str, object]] = None,
+        legacy_relation_key: str = "",
+        user_id: str = "",
     ) -> bool:
         """Bind this task to a named persona and migrate only identified legacy roles."""
         active_id = str(persona_id or "").strip()
         self._active_persona.set(active_id)
         changed = False
+        if user_id:
+            accounts = self._state_data.get("role_accounts")
+            if not isinstance(accounts, dict):
+                accounts = {}
+                self._state_data["role_accounts"] = accounts
+            account_users = accounts.get(self._role_id)
+            if not isinstance(account_users, dict):
+                account_users = {}
+                accounts[self._role_id] = account_users
+            uid = str(user_id)
+            if active_id:
+                if account_users.get(uid) != active_id:
+                    account_users[uid] = active_id
+                    changed = True
+            elif uid in account_users:
+                del account_users[uid]
+                changed = True
+            if not account_users:
+                accounts.pop(self._role_id, None)
         relations = self._state_data.get("persona_relations")
         if not isinstance(relations, dict):
             relations = {}
@@ -137,7 +158,25 @@ class RoleScope:
             return bucket
 
         if active_id:
-            ensure_bucket(active_id, str(display_name or active_id))
+            target_bucket = ensure_bucket(active_id, str(display_name or active_id))
+            legacy_key = str(legacy_relation_key or "").strip()
+            marker = f"relation:{legacy_key}->{active_id}"
+            legacy_bucket = relations.get(legacy_key) if legacy_key and legacy_key != active_id else None
+            legacy_users = legacy_bucket.get("users") if isinstance(legacy_bucket, dict) else None
+            if marker not in migrations and isinstance(legacy_users, dict) and legacy_users:
+                target_users = target_bucket["users"]
+                for user_id, incoming in legacy_users.items():
+                    if not isinstance(incoming, dict):
+                        continue
+                    key = str(user_id)
+                    current = target_users.get(key)
+                    target_users[key] = (
+                        self._merge_user_records(current, incoming)
+                        if isinstance(current, dict)
+                        else copy.deepcopy(incoming)
+                    )
+                migrations[marker] = active_id
+                changed = True
 
         roles = self._state_data.get("roles")
         if not isinstance(roles, dict):
@@ -178,8 +217,13 @@ class RoleScope:
             self.mark_dirty()
         return changed
 
-    def _users(self) -> dict:
+    def _users(self, user_id: Optional[str] = None, readonly: bool = False) -> dict:
         persona_id = self._active_persona.get()
+        if not persona_id and user_id is not None:
+            accounts = self._state_data.get("role_accounts")
+            account_users = accounts.get(self._role_id) if isinstance(accounts, dict) else None
+            if isinstance(account_users, dict):
+                persona_id = str(account_users.get(str(user_id)) or "")
         if not persona_id:
             users = self._root.get("users")
             if not isinstance(users, dict):
@@ -221,7 +265,7 @@ class RoleScope:
         而把坏值原样返回会让 `get_user` 抛 AttributeError、`set_user` 抛 TypeError，
         这个用户此后永久不涨好感、不记精力，重新 load 也修不好。
         """
-        users = self._users()
+        users = self._users(user_id)
         key = str(user_id)
         missing = object()
         entry = users.get(key, missing)
@@ -276,8 +320,18 @@ class RoleScope:
         # 必须和 `user_state`/`get_user`/`set_user`/`delete_user` 一样先 `str()`：
         # 数据是按字符串 id 存的，`peek_user(123, ...)` 会去查 `users[123]` 而数据在
         # `users["123"]`——不报错，只是**静默返回默认值**（数字 id 的调用方永远查不到）。
-        users = self._users()
-        entry = users.get(str(user_id))
+        persona_id = self._active_persona.get()
+        if not persona_id:
+            accounts = self._state_data.get("role_accounts")
+            account_users = accounts.get(self._role_id) if isinstance(accounts, dict) else None
+            persona_id = str(account_users.get(str(user_id)) or "") if isinstance(account_users, dict) else ""
+        if persona_id:
+            relations = self._state_data.get("persona_relations")
+            bucket = relations.get(persona_id) if isinstance(relations, dict) else None
+            users = bucket.get("users") if isinstance(bucket, dict) else None
+        else:
+            users = self._root.get("users")
+        entry = users.get(str(user_id)) if isinstance(users, dict) else None
         if isinstance(entry, dict):
             return entry.get(key, default)
         return default
@@ -294,7 +348,7 @@ class RoleScope:
         return self.user_state(user_id)
 
     def delete_user(self, user_id: str):
-        users = self._users()
+        users = self._users(user_id)
         if str(user_id) in users:
             del users[str(user_id)]
             self.mark_dirty()

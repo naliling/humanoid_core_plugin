@@ -12,12 +12,12 @@ class PersonaRelationScopeTest(unittest.TestCase):
     def test_same_persona_shares_peer_data_but_self_state_stays_per_bot(self):
         data = {"roles": {}, "persona_relations": {}, "persona_legacy_migrations": {}}
         bot1 = RoleScope(data, "bot1")
-        bot1.bind_persona(persona_relation_identity(Persona(name="Ａlice")), "Ａlice")
+        bot1.bind_persona(persona_relation_identity(Persona(name="Ａlice", persona_id="persona-1")), "Ａlice")
         bot1.update_user("42", nickname="peer", relationship_stage=2)
         bot1.set_self("timezone_city", "Tokyo")
 
         bot2 = RoleScope(data, "bot2")
-        bot2.bind_persona(persona_relation_identity(Persona(name="Alice")), "Alice")
+        bot2.bind_persona(persona_relation_identity(Persona(name="Alice", persona_id="persona-1")), "Alice")
         self.assertEqual(bot2.get_user("42", "nickname"), "peer")
         self.assertEqual(bot2.get_user("42", "relationship_stage"), 2)
         self.assertIsNone(bot2.get_self("timezone_city"))
@@ -27,6 +27,20 @@ class PersonaRelationScopeTest(unittest.TestCase):
         different = RoleScope(data, "bot3")
         different.bind_persona("bob", "Bob")
         self.assertIsNone(different.get_user("42", "nickname"))
+
+    def test_old_name_bucket_is_copied_once_and_preserved(self):
+        data = {
+            "roles": {},
+            "persona_relations": {"alice": {"name": "Alice", "users": {"42": {"nickname": "legacy"}}}},
+            "persona_legacy_migrations": {},
+        }
+        scope = RoleScope(data, "bot-a")
+        self.assertTrue(scope.bind_persona("persona-id:alice-1", "Alice", legacy_relation_key="alice"))
+        self.assertEqual(scope.get_user("42", "nickname"), "legacy")
+        self.assertEqual(data["persona_relations"]["alice"]["users"]["42"]["nickname"], "legacy")
+        snapshot = repr(data)
+        self.assertFalse(scope.bind_persona("persona-id:alice-1", "Alice", legacy_relation_key="alice"))
+        self.assertEqual(repr(data), snapshot)
 
     def test_unknown_persona_keeps_legacy_user_data_local(self):
         data = {
@@ -70,6 +84,47 @@ class PersonaRelationScopeTest(unittest.TestCase):
         self.assertEqual(repr(data), snapshot)
 
 
+    def test_account_user_alias_routes_api_reads_and_writes_by_persona_id(self):
+        persona_id = "persona-id:stable-1"
+        data = {
+            "roles": {
+                "bot-a": {"self": {"energy": 10}, "users": {}},
+                "bot-b": {"self": {"energy": 20}, "users": {}},
+            },
+            "persona_relations": {
+                persona_id: {"name": "Alice", "users": {"42": {"nickname": "shared"}}}
+            },
+            "persona_legacy_migrations": {},
+            "role_accounts": {"bot-a": {"42": persona_id}, "bot-b": {"42": persona_id}},
+        }
+        bot_a = RoleScope(data, "bot-a")
+        bot_b = RoleScope(data, "bot-b")
+
+        self.assertEqual(bot_a.get_user("42", "nickname"), "shared")
+        self.assertEqual(bot_b.get_user("42", "nickname"), "shared")
+        bot_b.set_user("42", "relationship_stage", 3)
+        self.assertEqual(data["persona_relations"][persona_id]["users"]["42"]["relationship_stage"], 3)
+        self.assertEqual(bot_a.get_self("energy"), 10)
+        self.assertEqual(bot_b.get_self("energy"), 20)
+
+    def test_unresolved_binding_clears_account_alias_and_keeps_user_local(self):
+        persona_id = "persona-id:stable-1"
+        data = {
+            "roles": {"bot-a": {"self": {}, "users": {}}},
+            "persona_relations": {persona_id: {"name": "Alice", "users": {"42": {"nickname": "shared"}}}},
+            "persona_legacy_migrations": {},
+            "role_accounts": {"bot-a": {"42": persona_id}},
+        }
+        scope = RoleScope(data, "bot-a")
+
+        scope.bind_persona("", user_id="42")
+        scope.set_user("42", "nickname", "local")
+
+        self.assertEqual(scope.get_user("42", "nickname"), "local")
+        self.assertEqual(data["persona_relations"][persona_id]["users"]["42"]["nickname"], "shared")
+        self.assertNotIn("bot-a", data["role_accounts"])
+
+
 class PersonaEventBindingTest(unittest.IsolatedAsyncioTestCase):
     async def test_exact_umo_is_resolved_and_empty_umo_stays_unbound(self):
         context = FakeContext(
@@ -84,12 +139,16 @@ class PersonaEventBindingTest(unittest.IsolatedAsyncioTestCase):
         alice = await source.persona_for_event("bot1", "umo-a")
         bob = await source.persona_for_event("bot1", "umo-b")
         self.assertEqual(alice.name, "Alice")
+        self.assertEqual(alice.persona_id, "a")
         self.assertEqual(bob.name, "Bob")
+        self.assertEqual(bob.persona_id, "b")
         self.assertEqual(source.cached_persona_for_umo("umo-a").name, "Alice")
         self.assertEqual(source.cached_persona("bot1").name, "Bob")
         self.assertEqual(await source.persona_for_event("bot2", ""), EMPTY)
         self.assertEqual(source.umo_for("bot2"), "")
         self.assertEqual(persona_relation_identity(EMPTY), "")
+        self.assertEqual(persona_relation_identity(alice), "persona-id:a")
+        self.assertNotEqual(persona_relation_identity(alice), persona_relation_identity(bob))
 
 
     async def test_legacy_umo_refresh_bypasses_warm_persona_cache(self):

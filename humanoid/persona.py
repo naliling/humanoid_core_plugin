@@ -48,6 +48,7 @@ class Persona:
     name: str = ""
     prompt: str = ""
     source: str = FALLBACK_SOURCE
+    persona_id: str = ""
 
     @property
     def usable(self) -> bool:
@@ -62,13 +63,16 @@ EMPTY = Persona()
 
 
 def persona_relation_identity(persona: Any) -> str:
-    """Stable explicit persona-name key; nameless and [%None] personas stay local."""
+    """Stable resolver persona ID key; unresolved personas stay local."""
     if not isinstance(persona, Persona) or persona.source == NO_PERSONA:
         return ""
-    name = unicodedata.normalize("NFKC", str(persona.name or "").strip())
-    if not name or name.startswith(("（未命名", "(未命名")):
+    persona_id = str(persona.persona_id or "").strip()
+    if not persona_id:
         return ""
-    return " ".join(name.split()).casefold()
+    return f"persona-id:{persona_id}"
+    if not persona_id:
+        return ""
+    return ""
 
 
 def truncate(text: str, limit: int = PERSONA_PROMPT_MAX) -> str:
@@ -90,6 +94,16 @@ def truncate(text: str, limit: int = PERSONA_PROMPT_MAX) -> str:
     return cut.rstrip()
 
 
+def legacy_persona_relation_identity(persona: Any) -> str:
+    """Return the old display-name key only for one-time state migration."""
+    if not isinstance(persona, Persona) or persona.source == NO_PERSONA:
+        return ""
+    name = unicodedata.normalize("NFKC", str(persona.name or "").strip())
+    if not name or name.startswith(("（未命名", "(未命名")):
+        return ""
+    return " ".join(name.split()).casefold()
+
+
 def _field(persona: Any, key: str) -> str:
     try:
         if isinstance(persona, dict):
@@ -99,7 +113,7 @@ def _field(persona: Any, key: str) -> str:
         return ""
 
 
-def _to_persona(persona: Any, source: str) -> Persona:
+def _to_persona(persona: Any, source: str, persona_id: str = "") -> Persona:
     if not persona:
         return EMPTY
     name = _field(persona, "name")
@@ -111,8 +125,8 @@ def _to_persona(persona: Any, source: str) -> Persona:
         return EMPTY
     if not prompt:
         # 人设存在但正文为空：给个名字用于展示，日程仍按「没有人设」来排。
-        return Persona(name=name, prompt="", source=source)
-    return Persona(name=name or "（未命名人设）", prompt=prompt, source=source)
+        return Persona(name=name, prompt="", source=source, persona_id=persona_id)
+    return Persona(name=name or "（未命名人设）", prompt=prompt, source=source, persona_id=persona_id)
 
 
 async def _conversation_persona_id(context: Any, umo: str) -> Optional[str]:
@@ -161,7 +175,7 @@ async def resolve_persona(context: Any, umo: str = "") -> Persona:
         if first == NO_PERSONA_MARKER:
             return Persona(name="", prompt="", source=NO_PERSONA)
         if isinstance(resolved, (tuple, list)) and len(resolved) >= 2 and resolved[1]:
-            return _to_persona(resolved[1], "会话生效人格")
+            return _to_persona(resolved[1], "会话生效人格", str(resolved[0] or ""))
 
     default_getter = getattr(mgr, "get_default_persona_v3", None)
     if default_getter is not None:
