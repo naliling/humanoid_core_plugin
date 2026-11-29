@@ -89,7 +89,8 @@ HELP_TEXT = f"""📖 人形化核心伴侣 指令列表 (v{__version__})
 /拟人 设置好感度 88 —— 设你自己的好感度（0-100）
 /拟人 批量好感度 111:30,222:40 —— 批量导入（逗号分隔）
 /拟人 角色 —— 列出所有身份档案；/拟人 角色 10001 只看那一个
-/拟人 查看昵称 —— 所有用户设的称呼（人多只显示前 30 个）"""
+/拟人 查看昵称 —— 所有用户设的称呼（人多只显示前 30 个）
+/拟人 清除自动称呼 —— 清掉自动认定过的称呼，/叫我 设的保留"""
 
 NO_PERMISSION = "❌ 权限不足，该指令仅管理员可用。"
 
@@ -1797,9 +1798,15 @@ class HumanoidCore(Star):
             persona = source.cached_persona_for_umo(umo) if source is not None and umo else None
             if persona is None and source is not None and umo and source.umo_for(role_id) == umo:
                 persona = source.cached_persona(role_id)
-            core.bind_persona_relation(
-                persona_relation_identity(persona), getattr(persona, "name", "") or "", legacy_relation_key=legacy_persona_relation_identity(persona), user_id=self._sender(event)
-            )
+            # 冷缓存（进程刚起、这条消息还没解析过人格）时 persona 为 None。此前仍会带着
+            # 空身份调用绑定，而绑定在 user_id 非空时会把 role_accounts 里的账号别名删掉，
+            # 于是这个 QQ 的关系立刻回落到本角色空桶——表现就是「她把我忘了」。
+            # 没解析出人格时保持现状：别名不动，后续异步钩子解析成功再绑定。
+            identity = persona_relation_identity(persona)
+            if identity:
+                core.bind_persona_relation(
+                    identity, getattr(persona, "name", "") or "", legacy_relation_key=legacy_persona_relation_identity(persona), user_id=self._sender(event)
+                )
         except Exception as exc:
             logger.debug(f"{LOG_PREFIX} 人格关系作用域绑定失败，保持本角色档案: {exc}")
         return core
@@ -1844,7 +1851,7 @@ class HumanoidCore(Star):
 
         改配置：时间 / 参照名称 / 诊断 / 设置 / 重载
         看角色：角色（列出所有身份档案，含面板「预置角色QQ」里预置的异机号）
-        动数据：重置日程 / 日程打断 / 日程继续 / 重置状态 / 重置情绪 / 设置好感度 / 批量好感度 / 查看昵称
+        动数据：重置日程 / 日程打断 / 日程继续 / 重置状态 / 重置情绪 / 设置好感度 / 批量好感度 / 查看昵称 / 清除自动称呼
         查状态不用前缀：/你的状态 /亲密状态 /好感度 /情绪详情 /情绪日志 /查看日程 /心事 /时间 /叫我 /拟人帮助
         """
 
@@ -1955,6 +1962,24 @@ class HumanoidCore(Star):
         nickname = _arg_after(event.message_str, "叫我")
         core = self._core(event)
         user_id = self._sender(event)
+        # 指令入口是同步的，`_core` 只能读人格缓存；冷缓存时它不绑定人格，称呼会写进
+        # 本角色桶，而后续消息按人格桶读写，两边不是同一条记录。这里在写之前按这条
+        # 消息的真实会话解析一次，确保称呼落在正在使用的人格作用域里。
+        try:
+            source = getattr(core, "persona_source", None)
+            umo = str(getattr(event, "unified_msg_origin", "") or "")
+            if source is not None and umo:
+                persona = await source.persona_for_event(core.role_id, umo)
+                identity = persona_relation_identity(persona)
+                if identity:
+                    core.bind_persona_relation(
+                        identity,
+                        getattr(persona, "name", "") or "",
+                        legacy_relation_key=legacy_persona_relation_identity(persona),
+                        user_id=user_id,
+                    )
+        except Exception as exc:
+            logger.debug(f"{LOG_PREFIX} 称呼写入前人格解析失败，按当前作用域保存: {exc}")
         if not nickname:
             current = core.mood.nickname(user_id)
             if current:
@@ -2568,6 +2593,25 @@ class HumanoidCore(Star):
         if len(rows) > NICKNAME_ROWS:
             lines.append(f"……共 {len(rows)} 个，只显示前 {NICKNAME_ROWS} 个")
         yield event.plain_result(_clip_text("📋 昵称列表：\n" + "\n".join(lines)))
+
+    @humanoid_group.command("清除自动称呼")
+    async def cmd_purge_auto_nicknames(self, event: AstrMessageEvent):
+        """用法：/拟人 清除自动称呼（只删自动认定的称呼，/叫我 设的保留）"""
+        # 自动认定曾经对每个说过话的人各写一条，群里聊过几千人就有几千条 QQ 名片名。
+        # 这里只清 `nickname_src == "auto"` 的条目；用户自己 /叫我 设的一个不碰，
+        # 好感度、情绪、记忆引用这些字段也不删，只有当一条记录除了称呼什么都没有
+        # 时才整条移除。
+        if not self._is_admin(event):
+            yield event.plain_result(NO_PERMISSION)
+            return
+        core = self._core(event)
+        removed = core.mood.purge_auto_nicknames()
+        if not removed:
+            yield event.plain_result("📭 没有需要清除的自动称呼。")
+            return
+        yield event.plain_result(
+            f"🧹 已清除 {removed} 条自动认定的称呼；/叫我 设的都保留。"
+        )
 
     # -------------------- 输入状态（正在输入） --------------------
     #
@@ -3496,13 +3540,17 @@ class HumanoidCore(Star):
                     )
             else:
                 legacy_owners = {rid: ("", "") for rid in core.persona_legacy_sources()}
-            core.bind_persona_relation(
-                persona_relation_identity(persona),
-                getattr(persona, "name", "") or "",
-                legacy_owners,
-                legacy_relation_key=legacy_persona_relation_identity(persona),
-                user_id=self._sender(event),
-            )
+            # 解析失败（管理器未就绪、读盘抖动）时 persona_relation_identity 为空；
+            # 空绑定会删掉账号别名，把已有关系打回本角色桶。没有身份就不绑定。
+            identity = persona_relation_identity(persona)
+            if identity:
+                core.bind_persona_relation(
+                    identity,
+                    getattr(persona, "name", "") or "",
+                    legacy_owners,
+                    legacy_relation_key=legacy_persona_relation_identity(persona),
+                    user_id=self._sender(event),
+                )
             # 自动认定称呼：只在这个人还没有任何称呼时填一次，之后换名片也不会改口；
             # 用户 /叫我 设过的更碰不到。纯图片消息也带名字，所以放在正文判空之前。
             #

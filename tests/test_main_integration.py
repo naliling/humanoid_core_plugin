@@ -309,6 +309,29 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
         core.mood.auto_nickname("10001", "谁都不许改的名")  # 已非空，不碰
         self.assertEqual(core.mood.nickname("10001"), "小灵")
 
+    async def test_nickname_lands_in_persona_scope_after_message(self):
+        """冷缓存下 /叫我 也必须写进人格桶，而不是本角色桶。"""
+        from .fakes import FakeConversationManager, FakePersonaManager, fake_persona
+
+        self.ctx.persona_manager = FakePersonaManager(
+            personas={"a": fake_persona("Alice", "Persona A")}
+        )
+        conversations = FakeConversationManager({})
+        self.ctx.conversation_manager = conversations
+        event = FakeEvent("/叫我 宝宝", sender="3881756548")
+        conversations.binding[event.unified_msg_origin] = "a"
+        out = await collect(self.star.cmd_set_nickname(event))
+        self.assertIn("宝宝", out[0])
+
+        core = self.star._core(FakeEvent("/你的状态", sender="3881756548"))
+        self.assertEqual(core.mood.nickname("3881756548"), "宝宝")
+        data = core._state_store.data
+        bucket = data.get("persona_relations", {}).get("persona-id:a", {}).get("users", {})
+        self.assertEqual(bucket.get("3881756548", {}).get("nickname"), "宝宝")
+        # 再走一次消息钩子，账号别名不能被清掉
+        await self.star.on_message(FakeEvent("在吗", sender="3881756548"))
+        self.assertEqual(core.mood.nickname("3881756548"), "宝宝")
+
     async def test_view_schedule(self):
         out = await collect(self.star.cmd_view_schedule(FakeEvent("/查看日程")))
         self.assertIn("日程", out[0])
@@ -389,6 +412,8 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
         out = await collect(self.star.cmd_list_nicknames(FakeEvent("/查看所有昵称")))
         self.assertIn("阿五", out[0])
         self.assertIn("用户自设", out[0])
+        # v3.1.61：自动认定只给已经有档案的人，先建档案
+        core.mood._scope.set_user("556", "affection", 40)
         core.mood.auto_nickname("556", "自动的")
         out = await collect(self.star.cmd_list_nicknames(FakeEvent("/查看所有昵称")))
         self.assertIn("自动的（自动认定）", out[0])
@@ -397,8 +422,11 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
     # ---------- 称呼自动认定（v2.19.0） ----------
 
     async def test_auto_nickname_fills_once_on_message(self):
-        await self.star.on_message(FakeEvent("你好呀", sender="7101", sender_name="阿哲"))
+        # v3.1.61：只给**已经有档案**的人认定称呼（档案由真实互动建立），
+        # 先给这个人造一份档案，再验证首条消息就把名片名记下来。
         core = self.star._core(FakeEvent("/你的状态"))
+        core.mood._scope.set_user("7101", "affection", 40)
+        await self.star.on_message(FakeEvent("你好呀", sender="7101", sender_name="阿哲"))
         self.assertEqual(core.mood.nickname("7101"), "阿哲")
         self.assertEqual(core.mood.nickname_source("7101"), "auto")
         # 换了群名片也不会改口
@@ -437,6 +465,8 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
     async def test_once_set_never_retriggered_across_restart(self):
         """设置过一次就只有一次：落盘重启后依然如此，名片再怎么变也不改口；
         唯一能再改的是用户自己发 /叫我。"""
+        # v3.1.61：先有档案才会被认定称呼
+        self.star._core(FakeEvent("/你的状态")).mood._scope.set_user("7130", "affection", 40)
         await self.star.on_message(FakeEvent("你好", sender="7130", sender_name="阿哲"))
         await self.star.terminate()
         # 模拟重启：同一数据目录再造一个实例，称呼从 state.json 读回

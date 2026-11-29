@@ -95,9 +95,12 @@ class B3MainWiringTest(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_auto_nickname_still_works_in_private(self):
-        """私聊不受群聊那道闸影响：不许把功能修没了。"""
+        """私聊里已经有档案的人照旧认定：不许把功能修没了。"""
         star = await self._star()
         core = star._core(FakeEvent("/你的状态"))
+        # v3.1.61：认定称呼只对已经有档案的人生效（陌生人不写 QQ 名片名），
+        # 私聊里档案由真实互动建立，这里直接造一份代表「已经聊过的人」。
+        core.mood._scope.set_user("30004", "affection", 40)
         await star.on_message(FakeEvent("在吗", sender="30004", sender_name="小红"))
         self.assertEqual(core.mood.nickname("30004"), "小红")
 

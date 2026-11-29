@@ -1375,12 +1375,37 @@ class MoodService:
 
         已有称呼（用户 /叫我 设的、或早先自动认定的）一律不碰；候选名过不了
         validate_auto_nickname 的高门槛也不认。返回真正认定的名字，没认定返回空。"""
+        # 只给**已经有档案**的人认定称呼：没有档案说明这个人在本插件里还没被记过
+        # 任何东西（好感度、情绪、互动时间都没有）。旧逻辑对每个说过话的人都写一条，
+        # 群里几千人就攒出几千条 QQ 名片名，用户看到的是一整屏陌生人的名字。
+        # 现在先看有没有档案，没有就什么都不写；档案由真实互动建立。
+        if not self._scope.has_user(user_id):
+            return ""
         if self._scope.peek_user(user_id, "nickname", ""):
             return ""
         name = validate_auto_nickname(candidate)
         if not name:
             return ""
         return self.set_nickname(user_id, name, src="auto")
+
+    def purge_auto_nicknames(self) -> int:
+        """删掉所有「自动认定」的称呼，返回删掉几条。
+
+        只动 `nickname_src == "auto"` 的条目：`/叫我` 设的一个不碰。删掉称呼后
+        若这个人没有其它字段（好感度、情绪、互动时间等），整条记录一起删，免得
+        留下一堆空壳继续占着 state.json。"""
+        removed = 0
+        for uid in list(self._scope.all_user_ids()):
+            if self.nickname_source(uid) != "auto":
+                continue
+            entry = self._scope.user_state(uid)
+            entry.pop("nickname", None)
+            entry.pop("nickname_src", None)
+            self._scope.mark_dirty()
+            if not entry:
+                self._scope.delete_user(uid)
+            removed += 1
+        return removed
 
     def all_nicknames(self) -> dict[str, tuple[str, str]]:
         """所有有称呼的用户：uid -> (称呼, 来源)。来源 user=自己设的，auto=自动认定的。"""

@@ -67,6 +67,8 @@ ADMIN_GROUP = (
     ("cmd_set_affection", "拟人 设置好感度 88"),
     ("cmd_batch_affection", "拟人 批量好感度 111:30"),
     ("cmd_list_nicknames", "拟人 查看昵称"),
+    # v3.1.61：清掉自动认定过的称呼（陌生人名片名），`/叫我` 设的保留。
+    ("cmd_purge_auto_nicknames", "拟人 清除自动称呼"),
 )
 
 
@@ -89,7 +91,8 @@ class CommandRegistrationTest(unittest.TestCase):
         self.assertEqual(len(top), 11, f"顶层指令数变了：{sorted(top)}")
         # v2.28.11 多了 `/拟人 时间 城市`（设置她的城市），12 → 13。
         # v3.1.44 多了 `/拟人 角色`（看各身份档案，issue #11 第 4 条），13 → 14。
-        self.assertEqual(len(grouped), 14, f"管理指令数变了：{sorted(grouped)}")
+        # v3.1.61 多了 `/拟人 清除自动称呼`（清存量自动认定的称呼），14 → 15。
+        self.assertEqual(len(grouped), 15, f"管理指令数变了：{sorted(grouped)}")
 
     def test_command_names_cover_every_registered_command(self):
         """`COMMAND_NAMES` 是「这条消息是不是指令」的唯一判据，漏一条就少一条。
