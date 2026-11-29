@@ -501,6 +501,36 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
         await self.star.inject_context(FakeEvent("在吗", sender="7120"), req2)
         self.assertIn("对TA的称呼是「阿名」", injected_text(req2))
 
+    async def test_user_set_nickname_overrides_identified_sender_name(self):
+        self.raw["auto_identify_user"] = True
+        self.star.engine.reload_config(self.raw)
+        self.assertTrue(self.star._config.auto_identify_user)
+        user_id = "7121"
+        await collect(self.star.cmd_set_nickname(FakeEvent("/叫我 宝宝", sender=user_id, sender_name="灰凝·陌")))
+
+        req = FakeProviderRequest("")
+        await self.star.inject_context(FakeEvent("该叫我啥？", sender=user_id, sender_name="灰凝·陌"), req)
+        content = injected_text(req)
+        self.assertIn("对宝宝的称呼是「宝宝」", content)
+        self.assertIn("〔humanoid_core:用户自设称呼优先〕", req.system_prompt)
+        self.assertIn("之后需要称呼对方时使用「宝宝」", req.system_prompt)
+        self.assertNotIn("灰凝", content)
+
+    async def test_auto_nickname_does_not_enable_user_priority_rule(self):
+        self.raw["auto_identify_user"] = True
+        self.star.engine.reload_config(self.raw)
+        self.assertTrue(self.star._config.auto_identify_user)
+        user_id = "7122"
+        core = self.star._core(FakeEvent("你好", sender=user_id))
+        core.mood._scope.ensure_user(user_id)
+        self.assertEqual(core.mood.auto_nickname(user_id, "阿哲"), "阿哲")
+
+        req = FakeProviderRequest("")
+        await self.star.inject_context(FakeEvent("在吗", sender=user_id, sender_name="灰凝"), req)
+        content = injected_text(req)
+        self.assertNotIn("〔humanoid_core:用户自设称呼优先〕", content)
+        self.assertIn("对灰凝的称呼是「阿哲」", content)
+
     async def test_goodbye_message_does_not_suppress_core_reply(self):
         event = FakeEvent("晚安")
         self.star._closing_decision = lambda *_: self.fail("closing guard must not run")
