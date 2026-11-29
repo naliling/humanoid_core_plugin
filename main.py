@@ -430,6 +430,25 @@ def _append_framing(req: Any, char_name: str = "", user_name: str = "") -> None:
         return
     req.system_prompt = current + build_framing(char_name, user_name)
 
+def _append_user_nickname_rule(req: Any, nickname: str) -> None:
+    """给用户自设称呼添加本轮系统规则，不写入聊天历史。"""
+    cleaned = " ".join(str(nickname or "").split())
+    if not cleaned:
+        return
+    marker = "〔humanoid_core:用户自设称呼优先〕"
+    current = getattr(req, "system_prompt", None)
+    if not isinstance(current, str):
+        current = ""
+    if marker in current:
+        return
+    rule = (
+        f"{marker}\n"
+        f"对方明确要求被称为「{cleaned}」。之后需要称呼对方时使用「{cleaned}」，"
+        "不要用 QQ 昵称、群名片名或旧称呼替代，也不要拿旧称呼质疑或调侃；无需每句话都重复称呼。"
+    )
+    req.system_prompt = (current + "\n\n" if current else "") + rule
+
+
 def _temp_parts_supported(req: Any) -> bool:
     """这一版框架能不能用「临时内容块」：extra_user_content_parts 是 list、且 TextPart 带
     mark_as_temp（4.24+ 才有）。两个条件缺一个都得退回 contexts——4.6–4.23 里 TextPart
@@ -3023,6 +3042,14 @@ class HumanoidCore(Star):
             user_name = ""
             if self._config.auto_identify_user:
                 user_name = _sender_name(event)
+            preferred_nickname = (
+                core.mood.nickname(user_id)
+                if core.mood.nickname_source(user_id) == "user"
+                else ""
+            )
+            if preferred_nickname:
+                user_name = preferred_nickname
+                _append_user_nickname_rule(req, preferred_nickname)
             char_name = core.char_name()
             # 长期记忆：只读，按 TA 这条消息检索（同一会话 60 秒内只查一次，
             # 连着发三条不会连查三次记忆库）。
