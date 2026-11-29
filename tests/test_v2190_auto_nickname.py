@@ -78,6 +78,7 @@ class ValidateTest(unittest.TestCase):
 class AutoNicknameTest(unittest.TestCase):
     def test_fills_once_when_empty(self):
         service, _ = make_service()
+        service._scope.ensure_user("7")  # 先有档案才认定称呼
         self.assertEqual(service.auto_nickname("7", "阿哲"), "阿哲")
         self.assertEqual(service.nickname("7"), "阿哲")
         self.assertEqual(service.nickname_source("7"), "auto")
@@ -92,6 +93,7 @@ class AutoNicknameTest(unittest.TestCase):
     def test_never_retriggers_after_auto(self):
         """认过一次就定终身：换群名片、换设备名都不会改口。"""
         service, _ = make_service()
+        service._scope.ensure_user("7")
         service.auto_nickname("7", "阿哲")
         self.assertEqual(service.auto_nickname("7", "改名之后的名片"), "")
         self.assertEqual(service.nickname("7"), "阿哲")
@@ -106,12 +108,14 @@ class AutoNicknameTest(unittest.TestCase):
 
     def test_invalid_candidate_is_not_written(self):
         service, _ = make_service()
+        service._scope.ensure_user("7")
         self.assertEqual(service.auto_nickname("7", "123456"), "")
         self.assertEqual(service.nickname("7"), "")
         self.assertEqual(service.nickname_source("7"), "")
 
     def test_all_nicknames_carries_source(self):
         service, _ = make_service()
+        service._scope.ensure_user("a")
         service.auto_nickname("a", "阿自")
         service.set_nickname("b", "自己设的")
         result = service.all_nicknames()
@@ -121,6 +125,7 @@ class AutoNicknameTest(unittest.TestCase):
     def test_prune_keeps_nickname_and_source(self):
         """过期清理只删情绪重数据：称呼与来源必须原样留下。"""
         service, root = make_service()
+        service._scope.ensure_user("7")
         service.auto_nickname("7", "阿哲")
         service.profile("7")
         users = root["roles"]["default"]["users"]
@@ -129,6 +134,24 @@ class AutoNicknameTest(unittest.TestCase):
         self.assertEqual(users["7"].get("nickname"), "阿哲")
         self.assertEqual(users["7"].get("nickname_src"), "auto")
         self.assertNotIn("mood", users["7"])
+
+
+    def test_stranger_without_profile_is_not_named(self):
+        """没档案的陌生人一个字段都不写：1200 条 QQ 名就是这么来的。"""
+        service, root = make_service()
+        self.assertEqual(service.auto_nickname("999999", "路人甲"), "")
+        users = root.get("roles", {}).get("default", {}).get("users", {})
+        self.assertNotIn("999999", users)
+
+    def test_purge_removes_only_auto_names(self):
+        service, root = make_service()
+        service._scope.ensure_user("a")
+        service._scope.ensure_user("b")
+        service.auto_nickname("a", "阿自")
+        service.set_nickname("b", "自己设的")
+        self.assertEqual(service.purge_auto_nicknames(), 1)
+        self.assertEqual(service.nickname("a"), "")
+        self.assertEqual(service.nickname("b"), "自己设的")
 
 
 class _MoodOnlyCore:
@@ -149,6 +172,7 @@ class NicknameLineTest(unittest.TestCase):
 
     def test_line_uses_nickname_when_present(self):
         service, _ = make_service()
+        service._scope.ensure_user("7")
         service.auto_nickname("7", "阿哲")
         pb = PromptBuilder(_MoodOnlyCore(service))
         self.assertEqual(pb._nickname_line("7", is_group=False), "对TA的称呼是「阿哲」")

@@ -352,3 +352,13 @@ class RoleScope:
         if str(user_id) in users:
             del users[str(user_id)]
             self.mark_dirty()
+
+    def has_user(self, user_id: str) -> bool:
+        """这个人是否已经有档案。纯只读，不为查询建档。
+
+        自动认定称呼要用它当闸门：没有档案的人（群里第一次说话的陌生人）不再被
+        单方面写进 state.json。"""
+        try:
+            return str(user_id) in self._users(user_id, readonly=True)
+        except Exception:
+            return False
