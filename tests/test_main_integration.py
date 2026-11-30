@@ -540,6 +540,61 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
 
     # ---------- 钩子 ----------
 
+    async def test_conversation_time_gap_is_injected_and_retry_safe(self):
+        self.raw["input_state_enabled"] = False
+        self.star.engine.reload_config(self.raw)
+        core = self.star._core(FakeEvent("第一条"))
+        self.assertIsNone(main_module._update_conversation_time(core, "10001", "private:10001", 1000))
+        gap = main_module._update_conversation_time(core, "10001", "private:10001", 1037)
+        self.assertEqual(gap, 37)
+        self.assertIsNone(main_module._update_conversation_time(core, "10001", "group:2000", 1038))
+        self.assertEqual(main_module._update_conversation_time(core, "10001", "private:10001", 1065), 28)
+
+        event = FakeEvent("回来了")
+        event.set_extra(main_module._TIME_GAP_EXTRA, gap)
+        req = FakeProviderRequest("")
+        await self.star.show_input_state(event, req)
+        content = injected_text(req)
+        self.assertIn("【Core会话间隔】", content)
+        self.assertIn("相隔 37 秒", content)
+        await self.star.show_input_state(event, req)
+        self.assertEqual(injected_text(req), content)
+        req.extra_user_content_parts.clear()
+        await self.star.show_input_state(event, req)
+        self.assertEqual(injected_text(req).count("【Core会话间隔】"), 1)
+
+    async def test_on_message_freezes_same_umo_gap_for_request(self):
+        first = FakeEvent("晚安")
+        await self.star.on_message(first)
+        self.assertTrue(first.get_extra(main_module._TIME_CAPTURED_EXTRA))
+        self.assertIsNone(first.get_extra(main_module._TIME_GAP_EXTRA))
+
+        await asyncio.sleep(0.02)
+        returned = FakeEvent("回来了")
+        await self.star.on_message(returned)
+        gap = returned.get_extra(main_module._TIME_GAP_EXTRA)
+        self.assertIsNotNone(gap)
+        self.assertGreaterEqual(gap, 0.01)
+        frozen = gap
+        await self.star.on_message(returned)
+        self.assertEqual(returned.get_extra(main_module._TIME_GAP_EXTRA), frozen)
+
+        self.raw["input_state_enabled"] = False
+        self.star.engine.reload_config(self.raw)
+        req = FakeProviderRequest("")
+        await self.star.show_input_state(returned, req)
+        self.assertIn("【Core会话间隔】", injected_text(req))
+
+    async def test_conversation_time_anchor_is_bounded_and_never_moves_back(self):
+        core = self.star._core(FakeEvent("消息"))
+        main_module._update_conversation_time(core, "10001", "private:1", 2000)
+        self.assertIsNone(main_module._update_conversation_time(core, "10001", "private:1", 1990))
+        for index in range(300):
+            main_module._update_conversation_time(core, "10001", f"group:{index}", 3000 + index)
+        records = core.scope.get_self(main_module._TIME_SESSIONS_KEY)
+        self.assertEqual(len(records), main_module._TIME_SESSION_LIMIT)
+        self.assertNotIn("", records)
+
     async def test_registered_hook_injects_local_time_even_when_input_state_is_disabled(self):
         self.raw["input_state_enabled"] = False
         self.star.engine.reload_config(self.raw)

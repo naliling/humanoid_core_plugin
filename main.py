@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import math
 import re
 import time
 from pathlib import Path
@@ -1053,6 +1055,45 @@ def _inject_mark(req: Any) -> str:
     """这次请求的注入标记键。绑 id(req)：宿主换了请求对象就该重新注入。"""
     return f"_hc_injected_req_{id(req)}"
 
+
+
+_TIME_GAP_EXTRA = "_hcore_conversation_gap_seconds"
+_TIME_CAPTURED_EXTRA = "_hcore_conversation_time_captured"
+_TIME_SESSIONS_KEY = "_conversation_time_sessions"
+_TIME_SESSION_LIMIT = 256
+
+
+def _update_conversation_time(
+    core: Any, user_id: str, umo: str, now: float, persona_id: str = ""
+) -> float | None:
+    """Keep bounded role-local anchors, explicitly separated by user/session/persona."""
+    session = str(umo or "").strip()
+    if not session:
+        return None
+    identity = str(persona_id or "unresolved")
+    material = f"{core.role_id}\0{user_id}\0{session}\0{identity}"
+    key = hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
+    records = core.scope.get_self(_TIME_SESSIONS_KEY, {})
+    records = dict(records) if isinstance(records, dict) else {}
+    try:
+        current = float(now)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(current) or current <= 0:
+        return None
+    try:
+        previous = float(records.get(key, 0.0))
+    except (TypeError, ValueError):
+        previous = 0.0
+    if not math.isfinite(previous) or previous <= 0:
+        previous = 0.0
+    gap = current - previous if previous > 0 and current >= previous else None
+    records.pop(key, None)
+    records[key] = max(current, previous)
+    while len(records) > _TIME_SESSION_LIMIT:
+        records.pop(next(iter(records)))
+    core.scope.set_self(_TIME_SESSIONS_KEY, records)
+    return gap
 
 def _event_extra(event: Any, key: str, default: Any = None) -> Any:
     """读 event 的 extra；宿主/替身没有这个 API 时给默认值，别把钩子炸掉。"""
@@ -2661,6 +2702,23 @@ class HumanoidCore(Star):
             )
             if not _request_holds_blocks(req, ["【Core本地时钟】"]):
                 _append_injected_parts(req, [block])
+            gap_seconds = _event_extra(event, _TIME_GAP_EXTRA)
+            if gap_seconds is not None:
+                try:
+                    gap = max(0.0, float(gap_seconds))
+                    if gap < 1:
+                        gap_text = "不足 1 秒"
+                    elif gap < 60:
+                        gap_text = f"{int(round(gap))} 秒"
+                    else:
+                        from .humanoid.prompt_builder import humanize_gap
+
+                        gap_text = humanize_gap(gap)
+                    time_block = f"【Core会话间隔】本会话中，上一条已记录的用户文本与本条相隔 {gap_text}。"
+                    if not _request_holds_blocks(req, [time_block]):
+                        _append_injected_parts(req, [time_block])
+                except (TypeError, ValueError):
+                    pass
         except Exception as e:
             logger.debug(f"{LOG_PREFIX} 注入本地时间失败: {e}")
 
@@ -3545,6 +3603,7 @@ class HumanoidCore(Star):
             # 来的消息不算「有人跟她说话」，否则这道闸被它自己重置。
             self.call_gate.note_interaction(role_id=role_id)
             core = self._core(event)
+            arrival_at = core.now_epoch()
             step = "人格关系归属"
             try:
                 umo = str(getattr(event, "unified_msg_origin", "") or "")
@@ -3631,6 +3690,14 @@ class HumanoidCore(Star):
                 # 但至少留一行可查（审核 L-6）。
                 logger.debug(f"{LOG_PREFIX} 人设预热失败，本轮跳过: {exc}")
             step = "记账（情绪/身体/过程）"
+            if not is_command and not _event_extra(event, _TIME_CAPTURED_EXTRA, False):
+                _set_event_extra(event, _TIME_CAPTURED_EXTRA, True)
+                try:
+                    gap = _update_conversation_time(core, user_id, umo, arrival_at, identity)
+                    if gap is not None:
+                        _set_event_extra(event, _TIME_GAP_EXTRA, gap)
+                except Exception as exc:
+                    logger.debug(f"{LOG_PREFIX} 记录会话间隔失败: {exc}")
             core.on_message(
                 user_id, text, is_group=is_group, umo=umo, is_command=is_command,
                 user_name=sender_name,
