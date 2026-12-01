@@ -4,7 +4,7 @@
 > 不是一句人设，是一整天的生活。
 > 插件负责她的身体、日程、情绪和关系背景；怎么说话，仍然由大模型按人设自己决定。
 
-![version](https://img.shields.io/badge/version-v3.1.63-2563eb?style=flat-square)
+![version](https://img.shields.io/badge/version-v3.1.65-2563eb?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-QQ%20%7C%20AstrBot-2ea44f?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat-square)
 ![license](https://img.shields.io/badge/license-%E7%A7%81%E7%94%A8-blue?style=flat-square)
@@ -139,7 +139,8 @@ AstrBot 里的角色人设要先写好——日程语气与生活特质都从这
 | `/拟人 设置` | 看常用项；`/拟人 设置 城市 大阪` 改一项，立即生效；`/拟人 设置 穿搭 白色针织衫` 单独给当前角色设穿搭 |
 | `/拟人 参照名称 小雨` | 注入里代表她的名字（写「清除」跟随人设，最多 24 字） |
 | `/拟人 诊断` | 模型链、时区、上下文大小、状态文件、天气、冷却状态；超过 700 字自动转成图片（最多 3 张，渲染失败回落文字） |
-| `/拟人 角色` | 列出所有身份档案；带个号只看那一个。面板「预置角色QQ」里填的号也算（它们没发过消息也有档案） |
+| `/拟人 角色` | 列出规范人格实例；BOT 别名不重复显示，带 QQ 号只看匹配的人格实例 |
+| `/拟人 旧桶` | 只读盘点遗留 BOT 桶及冲突；不会自动删除，需人工核对 |
 | `/拟人 重载` | 重新读配置文件，不用重启插件 |
 
 **管理员 · 动数据**

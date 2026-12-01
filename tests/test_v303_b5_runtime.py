@@ -52,6 +52,7 @@ class _Base(unittest.IsolatedAsyncioTestCase):
         main_module.get_astrbot_data_path = lambda: str(self.tmp)
         self.star = main_module.HumanoidCore(self.ctx, self.raw)
         await self.star.initialize()
+        await self.star._core_for_event(FakeEvent("setup"))
 
     async def asyncTearDown(self) -> None:
         await self.star.terminate()

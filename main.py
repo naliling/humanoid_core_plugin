@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import json
 import math
@@ -90,13 +91,26 @@ HELP_TEXT = f"""📖 人形化核心伴侣 指令列表 (v{__version__})
 /拟人 重置情绪 —— 把你自己的情绪重置到初始值
 /拟人 设置好感度 88 —— 设你自己的好感度（0-100）
 /拟人 批量好感度 111:30,222:40 —— 批量导入（逗号分隔）
-/拟人 角色 —— 列出所有身份档案；/拟人 角色 10001 只看那一个
+/拟人 角色 —— 列出规范人格实例；/拟人 旧桶 盘点遗留实例桶；/拟人 角色 10001 只看那一个
 /拟人 查看昵称 —— 所有用户设的称呼（人多只显示前 30 个）
 /拟人 清除自动称呼 —— 清掉自动认定过的称呼，/叫我 设的保留"""
 
 NO_PERMISSION = "❌ 权限不足，该指令仅管理员可用。"
 
 LOG_PREFIX = "[humanoid_core] "
+PERSONA_REQUIRED_MESSAGE = "当前会话没有可解析的人格，未创建实例。请先为该会话配置有效人设后重试。"
+_CORE_EVENT_EXTRA = "_hcore_persona_core"
+
+def _persona_core_required(handler):
+    @functools.wraps(handler)
+    async def wrapped(self, event, *args, **kwargs):
+        core = await self._core_for_event(event)
+        if core is None:
+            yield event.plain_result(PERSONA_REQUIRED_MESSAGE)
+            return
+        async for result in handler(self, event, *args, **kwargs):
+            yield result
+    return wrapped
 
 # 兄弟 bot 互聊判断在同一个 event 上只做一次。`on_llm_request` 在工具循环/重试里会对
 # 同一条消息再触发，每触发一次就 allow() 一次会把 3 次额度在**一条**消息上吃光
@@ -1844,32 +1858,45 @@ class HumanoidCore(Star):
                 pass
         return self.engine.is_admin(self._sender(event), astrbot_admin)
 
+    async def _core_for_event(self, event: AstrMessageEvent):
+        cached = _event_extra(event, _CORE_EVENT_EXTRA, "__missing__")
+        if cached != "__missing__":
+            return cached if cached is not False else None
+        role_id = self._self_id(event)
+        umo = str(getattr(event, "unified_msg_origin", "") or "")
+        source = getattr(self, "persona_source", None)
+        persona = await source.persona_for_umo(umo) if source is not None and umo else None
+        identity = persona_relation_identity(persona)
+        if not identity:
+            logger.info(f"{LOG_PREFIX} 会话人格未解析，拒绝创建 BOT 级实例（BOT {_mask_id(role_id)}）")
+            _set_event_extra(event, _CORE_EVENT_EXTRA, False)
+            return None
+        name = str(getattr(persona, "name", "") or "")
+        core = self.role_manager.get_or_create_for_persona(role_id, identity, name)
+        source.note_umo(core.role_id, umo)
+        self._known_roles.add(str(core.role_id))
+        await source.persona_for_event(core.role_id, umo)
+        legacy_owners = self.role_manager.persona_legacy_role_owners(identity)
+        for old_role, old_umo in core.persona_legacy_sources().items():
+            if not old_umo:
+                continue
+            old_persona = await source.persona_for_umo(old_umo, refresh=True)
+            old_identity = persona_relation_identity(old_persona)
+            if old_identity:
+                old_name = str(getattr(old_persona, "name", "") or "")
+                legacy_owners[old_role] = (old_identity, old_name)
+                self.role_manager.get_or_create_for_persona(old_role, old_identity, old_name)
+        core.bind_persona_relation(identity, name, legacy_owners, legacy_relation_key=legacy_persona_relation_identity(persona), user_id=self._sender(event))
+        for owner_identity, _owner_name in legacy_owners.values():
+            self.role_manager.finalize_persona_legacy(owner_identity)
+        self.role_manager.finalize_persona_legacy(identity)
+        _set_event_extra(event, _CORE_EVENT_EXTRA, core)
+        return core
+
     def _core(self, event: AstrMessageEvent):
         role_id = self._self_id(event)
-        core = self.role_manager.get_or_create(role_id)
-        # 新角色可能来自一条消息（多 bot 同进程部署的常规路径）：登记进「见过的角色」。
-        try:
-            self._known_roles.add(str(core.role_id))
-        except Exception:
-            pass
-        try:
-            umo = str(getattr(event, "unified_msg_origin", "") or "")
-            source = getattr(core, "persona_source", None)
-            persona = source.cached_persona_for_umo(umo) if source is not None and umo else None
-            if persona is None and source is not None and umo and source.umo_for(role_id) == umo:
-                persona = source.cached_persona(role_id)
-            # 冷缓存（进程刚起、这条消息还没解析过人格）时 persona 为 None。此前仍会带着
-            # 空身份调用绑定，而绑定在 user_id 非空时会把 role_accounts 里的账号别名删掉，
-            # 于是这个 QQ 的关系立刻回落到本角色空桶——表现就是「她把我忘了」。
-            # 没解析出人格时保持现状：别名不动，后续异步钩子解析成功再绑定。
-            identity = persona_relation_identity(persona)
-            if identity:
-                core.bind_persona_relation(
-                    identity, getattr(persona, "name", "") or "", legacy_relation_key=legacy_persona_relation_identity(persona), user_id=self._sender(event)
-                )
-        except Exception as exc:
-            logger.debug(f"{LOG_PREFIX} 人格关系作用域绑定失败，保持本角色档案: {exc}")
-        return core
+        canonical = self.role_manager.resolve_role_alias(role_id)
+        return self.role_manager.get_existing(canonical) if canonical else None
 
     def _refresh_known_roles(self) -> None:
         """从已加载状态重置「见过的角色 id」集合（只在加载/重载后跑一次）。
@@ -1919,9 +1946,10 @@ class HumanoidCore(Star):
     # 那几个带默认值的参数只为让指令树和文档显示真实参数名，缺省时框架传默认值，
     # 不影响行为——真正的解析仍在函数体里。
     @filter.command("你的状态")
+    @_persona_core_required
     async def cmd_status(self, event: AstrMessageEvent):
         """用法：/你的状态（精力、身体轴、生理、天气、日程、关系、注意力）"""
-        core = self._core(event)
+        core = await self._core_for_event(event)
         # 群聊里 `status_lines` 会自己隐掉「亲密」段：ccb 在群里是硬闸，
         # 面板也不该有那一屏（用户明确要求群里一句话都不许露）。
         yield event.plain_result(_clip_text("\n".join(
@@ -1929,18 +1957,20 @@ class HumanoidCore(Star):
         )))
 
     @filter.command("亲密状态")
+    @_persona_core_required
     async def cmd_intimacy_status(self, event: AstrMessageEvent):
         """用法：/亲密状态（只在私聊：亲近欲、门槛、场景阶段、余韵、冷却、能不能进）"""
         if not _is_private_chat(event):
             yield event.plain_result("亲密状态只在私聊里看。")
             return
-        core = self._core(event)
+        core = await self._core_for_event(event)
         if not bool(getattr(self._config, "ccb", False)):
             yield event.plain_result("亲密场景没有开启。")
             return
         yield event.plain_result(core.intimacy_text(self._sender(event)))
 
     @filter.command("好感度")
+    @_persona_core_required
     async def cmd_mood(self, event: AstrMessageEvent, argument: str = "") -> AsyncGenerator[object, None]:
         """用法：/好感度（你的情绪档案）；/好感度 排行榜 看所有人的排名（管理员）"""
         if not self._config.mood_enabled:
@@ -1951,10 +1981,10 @@ class HumanoidCore(Star):
             if not self._is_admin(event):
                 yield event.plain_result(NO_PERMISSION)
                 return
-            core = self._core(event)
+            core = await self._core_for_event(event)
             yield event.plain_result(_clip_text(self.engine.affection_ranking_text(core)))
             return
-        core = self._core(event)
+        core = await self._core_for_event(event)
         yield event.plain_result(
             core.mood.profile_text(
                 self._sender(event), include_intimacy=_is_private_chat(event)
@@ -1962,12 +1992,13 @@ class HumanoidCore(Star):
         )
 
     @filter.command("情绪详情")
+    @_persona_core_required
     async def cmd_mood_detail(self, event: AstrMessageEvent) -> AsyncGenerator[object, None]:
         """用法：/情绪详情（含基线值与交互轮次）"""
         if not self._config.mood_enabled:
             yield event.plain_result("情绪系统未开启。")
             return
-        core = self._core(event)
+        core = await self._core_for_event(event)
         yield event.plain_result(
             core.mood.profile_text(
                 self._sender(event), detailed=True, include_intimacy=_is_private_chat(event)
@@ -1975,38 +2006,43 @@ class HumanoidCore(Star):
         )
 
     @filter.command("情绪日志")
+    @_persona_core_required
     async def cmd_mood_log(self, event: AstrMessageEvent):
         """用法：/情绪日志（最近的情绪波动记录）"""
         if not self._config.mood_log_enabled:
             yield event.plain_result("❌ 情绪日志未启用。")
             return
-        core = self._core(event)
+        core = await self._core_for_event(event)
         yield event.plain_result(_clip_text(core.mood.logs_text(self._sender(event))))
 
     @filter.command("查看日程")
+    @_persona_core_required
     async def cmd_view_schedule(self, event: AstrMessageEvent):
         """用法：/查看日程（她今天已经过出来的日程）"""
-        core = self._core(event)
+        core = await self._core_for_event(event)
         yield event.plain_result(_clip_text(core.schedule_text()))
 
     @filter.command("成长")
+    @_persona_core_required
     async def cmd_growth(self, event: AstrMessageEvent):
         """用法：/成长（认识多久、关系阶段、聊过多少轮、好感、情绪事件、心事）"""
-        core = self._core(event)
+        core = await self._core_for_event(event)
         yield event.plain_result(_clip_text(core.growth_panel(self._sender(event))))
 
     @filter.command("心事")
+    @_persona_core_required
     async def cmd_psyche(self, event: AstrMessageEvent):
         """用法：/心事（她惦记什么、缺什么、此刻在想什么）"""
-        core = self._core(event)
+        core = await self._core_for_event(event)
         yield event.plain_result(_clip_text(core.psyche_panel(self._sender(event))))
 
     @filter.command("时间")
+    @_persona_core_required
     async def cmd_time(self, event: AstrMessageEvent, city: str = ""):
         """用法：/时间 大阪（查那个城市现在几点）；不带城市就用她所在的城市"""
         # 默认用当前 bot 的生效城市（含角色级时区覆盖），而不是全局配置：
         # 两个机器人各自「/时间」得到的是各自城市的时间。
-        city = _arg_after(event.message_str, "时间") or self._core(event).clock.city
+        city = _arg_after(event.message_str, "时间") or (await self._core_for_event(event)).clock.city
         if not city:
             yield event.plain_result("请指定城市名，或在配置中设置默认时区城市。")
             return
@@ -2017,10 +2053,11 @@ class HumanoidCore(Star):
             yield event.plain_result(text)
 
     @filter.command("叫我")
+    @_persona_core_required
     async def cmd_set_nickname(self, event: AstrMessageEvent, nickname: str = ""):
         """用法：/叫我 小灵（设她对你的称呼，最多 32 字）"""
         nickname = _arg_after(event.message_str, "叫我")
-        core = self._core(event)
+        core = await self._core_for_event(event)
         user_id = self._sender(event)
         # 指令入口是同步的，`_core` 只能读人格缓存；冷缓存时它不绑定人格，称呼会写进
         # 本角色桶，而后续消息按人格桶读写，两边不是同一条记录。这里在写之前按这条
@@ -2072,6 +2109,7 @@ class HumanoidCore(Star):
             yield event.plain_result(f"✅ 记住了，以后叫你：{cleaned}")
 
     @humanoid_group.command("参照名称")
+    @_persona_core_required
     async def cmd_set_char_name(self, event: AstrMessageEvent, name: str = ""):
         """用法：/拟人 参照名称 小雨（写「清除」恢复跟随人设，最多 24 字）"""
         # 注入里不写「她」而写这个名字：模型在 system_prompt 里认「你叫XX」，
@@ -2081,7 +2119,7 @@ class HumanoidCore(Star):
             yield event.plain_result(NO_PERMISSION)
             return
         value = _arg_after(event.message_str, "参照名称")
-        core = self._core(event)
+        core = await self._core_for_event(event)
         if not value:
             current = core.char_name()
             yield event.plain_result(
@@ -2133,15 +2171,18 @@ class HumanoidCore(Star):
             return
         argument = _arg_after(event.message_str, "角色").strip()
         instances = {str(core.role_id): core for core in self.role_manager.get_all()}
-        preset_getter = getattr(self._config, "preset_role_id_list", None)
-        presets = list(preset_getter() if callable(preset_getter) else ())
+
+
         failed_getter = getattr(self.role_manager, "failed_roles", None)
         try:
             failed = set(failed_getter() or ()) if callable(failed_getter) else set()
         except Exception:  # noqa: BLE001 - 只是诊断性输出
             failed = set()
         ordered: list[str] = []
-        for rid in [*presets, *instances.keys()]:
+
+
+        canonical_ids = [rid for rid in instances if str(rid).startswith("persona-id:")]
+        for rid in canonical_ids:
             rid = str(rid or "").strip()
             if rid and rid not in ordered:
                 ordered.append(rid)
@@ -2153,26 +2194,54 @@ class HumanoidCore(Star):
                 return
             ordered = [argument]
         if not ordered:
-            yield event.plain_result(
-                "还没有任何角色档案。"
-                "她只要在私聊里说过一句话就会自动建档；"
-                "异机 bot 的号可以填在面板「预置角色QQ」里，插件加载时同样建档案。"
-            )
+            yield event.plain_result("还没有已解析人格的 Core 实例。")
             return
         lines = ["【角色档案】"]
         for rid in ordered:
-            core = instances.get(rid)
+            route_info_getter = getattr(self.role_manager, "persona_route_info", None)
+            route_info = route_info_getter(rid) if callable(route_info_getter) else {}
+            if route_info.get("ambiguous"):
+                lines.append(f"- BOT {rid}：人格归属冲突，拒绝路由（{', '.join(route_info.get('identities', []))}）")
+                continue
+            resolver = getattr(self.role_manager, "resolve_role_alias", None)
+            target = resolver(rid) if callable(resolver) else rid
+            core = instances.get(target) if target is not None else None
             if core is None:
                 lines.append(f"- {rid}：已预置，等她第一次说话（或重载插件）才建实例")
                 continue
-            state = "启动失败，稍后重试" if rid in failed else "运行中"
-            lines.append(f"- {rid}：{state}")
-        lines.append(
-            "预置号只多给一份身份档案，本插件不会去驱动另一台机器上的 bot。"
-        )
+            state = "启动失败，稍后重试" if str(target) in failed else "运行中"
+            if route_info:
+                label = route_info.get("name") or route_info.get("identity") or "未命名人格"
+                lines.append(f"- 实例 {target}（人格：{label}）：{state}")
+            else:
+                lines.append(f"- {rid}：{state}")
+        yield event.plain_result(_clip_text(chr(10).join(lines)))
+
+    @humanoid_group.command("旧桶")
+    async def cmd_legacy_buckets(self, event: AstrMessageEvent):
+        """管理员查看尚未安全合并的旧 BOT 状态桶。"""
+        if not self._is_admin(event):
+            yield event.plain_result(NO_PERMISSION)
+            return
+        inventory = self.role_manager.legacy_role_inventory()
+        if not inventory:
+            yield event.plain_result("没有待盘点的旧 BOT 桶。")
+            return
+        lines = ["【旧 BOT 状态桶】以下数据未删除；冲突字段仍保留在原桶："]
+        for row in inventory:
+            personas = ",".join(row["personas"]) or "未归属"
+            details = []
+            if row["self_fields"]:
+                details.append("self=" + ",".join(row["self_fields"]))
+            if row["user_count"]:
+                details.append("users=" + str(row["user_count"]))
+            if row["conflicts"]:
+                details.append("冲突=" + ",".join(row["conflicts"]))
+            lines.append("- " + str(row["role_id"]) + " → " + personas + ("；" + "；".join(details) if details else "；空桶"))
         yield event.plain_result(_clip_text(chr(10).join(lines)))
 
     @humanoid_group.command("诊断")
+    @_persona_core_required
     async def cmd_diagnose(self, event: AstrMessageEvent):
         """用法：/拟人 诊断（模型链、时区、上下文大小、状态文件、冷却状态）"""
         if not self._is_admin(event):
@@ -2181,7 +2250,7 @@ class HumanoidCore(Star):
         # 诊断是唯一的排查入口，它自己报错等于把用户挡在门外（signals 的 age 为 None
         # 曾让 `f"{None:.0f}"` 抛 TypeError 一路冒到这里）。整条包一层兜底。
         try:
-            core = self._core(event)
+            core = await self._core_for_event(event)
             text = self.engine.diagnostics_text(core)
         except Exception as exc:  # noqa: BLE001 - 兜底就是为了诊断页还能打开
             logger.warning(f"{LOG_PREFIX} 诊断生成失败: {exc}")
@@ -2244,6 +2313,7 @@ class HumanoidCore(Star):
     }
 
     @humanoid_group.command("时间")
+    @_persona_core_required
     async def cmd_set_city(self, event: AstrMessageEvent, city: str = ""):
         """用法：/拟人 时间 大阪（改她所在的城市，只影响当前这个 bot；写「默认」跟随全局）"""
         # 与顶层 /时间 城市 分工：那条谁都能用、只是查别处的时间；
@@ -2252,7 +2322,7 @@ class HumanoidCore(Star):
             yield event.plain_result(NO_PERMISSION)
             return
         value = _arg_after(event.message_str or "", "拟人 时间", "拟人时间").strip()
-        core = self._core(event)
+        core = await self._core_for_event(event)
         if not value:
             effective = core.clock.city or "（未定）"
             override = str(core.scope.get_self("tz_city_override", "") or "")
@@ -2275,6 +2345,7 @@ class HumanoidCore(Star):
             )
 
     @humanoid_group.command("设置")
+    @_persona_core_required
     async def cmd_settings(self, event: AstrMessageEvent, item: str = ""):
         """用法：/拟人 设置 看常用项；/拟人 设置 城市 大阪 改一项，立即生效"""
         if not self._is_admin(event):
@@ -2282,7 +2353,7 @@ class HumanoidCore(Star):
             return
         raw = event.message_str or ""
         argument = _arg_after(raw, "拟人 设置", "拟人设置")
-        core = self._core(event)
+        core = await self._core_for_event(event)
         if not argument:
             yield event.plain_result(_clip_text(self._settings_summary(core)))
             return
@@ -2502,6 +2573,7 @@ class HumanoidCore(Star):
         yield event.plain_result("\n".join(lines))
 
     @humanoid_group.command("重置日程")
+    @_persona_core_required
     async def cmd_reset_schedule(self, event: AstrMessageEvent):
         """用法：/拟人 重置日程（立刻重排当前这一段，绕过冷却）"""
         if not self._is_admin(event):
@@ -2510,7 +2582,7 @@ class HumanoidCore(Star):
         if not self._config.use_llm_schedule:
             yield event.plain_result("⚠️ 未启用大模型日程。")
             return
-        core = self._core(event)
+        core = await self._core_for_event(event)
         yield event.plain_result("⏳ 正在决定下一段…")
         changed = await core.schedule.ensure_fresh(force=True, ignore_cooldown=True)
         if changed:
@@ -2528,6 +2600,7 @@ class HumanoidCore(Star):
             )
 
     @humanoid_group.command("日程打断")
+    @_persona_core_required
     async def cmd_schedule_interrupt(self, event: AstrMessageEvent):
         """用法：/拟人 日程打断（让她放下手上的事，换一件做）"""
         if not self._is_admin(event):
@@ -2536,7 +2609,7 @@ class HumanoidCore(Star):
         if not self._config.use_llm_schedule:
             yield event.plain_result("⚠️ 未启用大模型日程，无法「打断换一件」。")
             return
-        core = self._core(event)
+        core = await self._core_for_event(event)
         try:
             queued = bool(core.schedule.interrupt_now())
         except Exception as exc:
@@ -2551,12 +2624,13 @@ class HumanoidCore(Star):
             )
 
     @humanoid_group.command("日程继续")
+    @_persona_core_required
     async def cmd_schedule_continue(self, event: AstrMessageEvent):
         """用法：/拟人 日程继续（把手上这件事往后延长，不重新生成）"""
         if not self._is_admin(event):
             yield event.plain_result(NO_PERMISSION)
             return
-        core = self._core(event)
+        core = await self._core_for_event(event)
         try:
             extended = core.schedule.continue_now()
         except Exception as exc:
@@ -2573,26 +2647,29 @@ class HumanoidCore(Star):
         yield event.plain_result(f"✅ 让她接着做下去了{detail}。")
 
     @humanoid_group.command("重置状态")
+    @_persona_core_required
     async def cmd_reset_state(self, event: AstrMessageEvent):
         """用法：/拟人 重置状态（精力、社交能量、生理周期回初始值）"""
         if not self._is_admin(event):
             yield event.plain_result(NO_PERMISSION)
             return
-        core = self._core(event)
+        core = await self._core_for_event(event)
         energy, social, cycle = core.engine_compat.reset_state()
         yield event.plain_result(f"✅ 已重置：精力 {int(energy)}，社交 {int(social)}，周期第 {cycle} 天。")
 
     @humanoid_group.command("重置情绪")
+    @_persona_core_required
     async def cmd_reset_mood(self, event: AstrMessageEvent):
         """用法：/拟人 重置情绪（把你自己在她那里的情绪重置到初始值）"""
         if not self._is_admin(event):
             yield event.plain_result(NO_PERMISSION)
             return
-        core = self._core(event)
+        core = await self._core_for_event(event)
         r = core.mood.reset(self._sender(event))
         yield event.plain_result(f"✅ 好感度 {r['affection']:.0f}，亲近欲 {r['libido']:.0f}，攻击性 {r['aggression']:.0f}")
 
     @humanoid_group.command("设置好感度")
+    @_persona_core_required
     async def cmd_set_affection(self, event: AstrMessageEvent, value: str = ""):
         """用法：/拟人 设置好感度 88（0-100，设的是你自己的好感度）"""
         if not self._is_admin(event):
@@ -2606,11 +2683,12 @@ class HumanoidCore(Star):
         if not 0 <= v <= 100:
             yield event.plain_result("数值必须在 0-100 之间。")
             return
-        core = self._core(event)
+        core = await self._core_for_event(event)
         core.mood.set_affection(self._sender(event), v)
         yield event.plain_result(f"✅ 好感度已设为 {v:.0f}")
 
     @humanoid_group.command("批量好感度")
+    @_persona_core_required
     async def cmd_batch_affection(self, event: AstrMessageEvent, pairs: str = ""):
         """用法：/拟人 批量好感度 111:30,222:40（逗号分隔，数值 0-100）"""
         if not self._is_admin(event):
@@ -2620,7 +2698,7 @@ class HumanoidCore(Star):
         if not pairs:
             yield event.plain_result("格式错误，请使用：/拟人 批量好感度 QQ:数值")
             return
-        core = self._core(event)
+        core = await self._core_for_event(event)
         applied = core.mood.set_affection_batch(pairs)
         skipped = len(pairs) - applied + malformed
         if skipped:
@@ -2632,6 +2710,7 @@ class HumanoidCore(Star):
             yield event.plain_result(f"✅ 已批量设置 {applied} 个用户。")
 
     @humanoid_group.command("查看昵称")
+    @_persona_core_required
     async def cmd_list_nicknames(self, event: AstrMessageEvent):
         """用法：/拟人 查看昵称（列出所有用户设的称呼，人多只显示前 30 个）"""
         # 输出必须截断：一行一个用户，几十个人就是几万字符，AstrBot 会转成合并转发，
@@ -2640,7 +2719,7 @@ class HumanoidCore(Star):
         if not self._is_admin(event):
             yield event.plain_result(NO_PERMISSION)
             return
-        core = self._core(event)
+        core = await self._core_for_event(event)
         names = core.mood.all_nicknames()
         if not names:
             yield event.plain_result("📭 暂无昵称。")
@@ -2655,6 +2734,7 @@ class HumanoidCore(Star):
         yield event.plain_result(_clip_text("📋 昵称列表：\n" + "\n".join(lines)))
 
     @humanoid_group.command("清除自动称呼")
+    @_persona_core_required
     async def cmd_purge_auto_nicknames(self, event: AstrMessageEvent):
         """用法：/拟人 清除自动称呼（只删自动认定的称呼，/叫我 设的保留）"""
         # 自动认定曾经对每个说过话的人各写一条，群里聊过几千人就有几千条 QQ 名片名。
@@ -2664,7 +2744,7 @@ class HumanoidCore(Star):
         if not self._is_admin(event):
             yield event.plain_result(NO_PERMISSION)
             return
-        core = self._core(event)
+        core = await self._core_for_event(event)
         removed = core.mood.purge_auto_nicknames()
         if not removed:
             yield event.plain_result("📭 没有需要清除的自动称呼。")
@@ -2686,7 +2766,10 @@ class HumanoidCore(Star):
         才开始显示（参考插件也是这么标的）。
         """
         try:
-            clock = self._core(event).clock
+            core = await self._core_for_event(event)
+            if core is None:
+                return
+            clock = core.clock
             now = clock.now()
             offset = now.strftime("%z")
             if len(offset) == 5:
@@ -3016,7 +3099,9 @@ class HumanoidCore(Star):
             if not self.engine.environment_allows(not is_group):
                 return
             role_id = self._self_id(event)
-            core = self._core(event)
+            core = await self._core_for_event(event)
+            if core is None:
+                return
             user_id = self._sender(event)
             text = (getattr(event, "message_str", "") or "").strip()
             # Legacy helper is not registered. Runtime sibling quota is enforced by
@@ -3340,7 +3425,9 @@ class HumanoidCore(Star):
             if not text:
                 return
             cfg = self._config
-            core = self._core(event)
+            core = await self._core_for_event(event)
+            if core is None:
+                return
             user_id = self._sender(event)
             # 兄弟 bot 的回复不进她的情绪与好感账：入站有护栏、出站也得有同一道判据，
             # 否则跨 bot 互聊的每句话都在改她的关系数值（审核 跨插件契约 12）。
@@ -3429,7 +3516,9 @@ class HumanoidCore(Star):
             if not self.engine.environment_allows(not is_group):
                 return
             cfg = self._config
-            core = self._core(event)
+            core = await self._core_for_event(event)
+            if core is None:
+                return
             user_id = self._sender(event)
             # 与 on_llm_response 同一道出站判据：兄弟 bot 的回复不进情绪/好感账。
             if self._is_sibling_peer(event):
@@ -3601,8 +3690,10 @@ class HumanoidCore(Star):
             # 松开 B 角色的空闲静默，安静的那个角色永远等不到日程（审核 main.py 6）。
             # 位置也从 environment_allows 之前挪到之后：被本插件自己拒答的环境里
             # 来的消息不算「有人跟她说话」，否则这道闸被它自己重置。
-            self.call_gate.note_interaction(role_id=role_id)
-            core = self._core(event)
+            core = await self._core_for_event(event)
+            if core is None:
+                return
+            self.call_gate.note_interaction(role_id=core.role_id)
             arrival_at = core.now_epoch()
             step = "人格关系归属"
             try:
@@ -3610,33 +3701,8 @@ class HumanoidCore(Star):
             except Exception:
                 umo = ""
             source = getattr(core, "persona_source", None)
-            persona = None
-            legacy_owners = {}
-            if source is not None:
-                persona = await source.persona_for_event(core.role_id, umo)
-                for old_role, old_umo in core.persona_legacy_sources().items():
-                    if not old_umo:
-                        legacy_owners[old_role] = ("", "")
-                        continue
-                    old_persona = await source.persona_for_umo(old_umo, refresh=True)
-                    if old_persona == EMPTY:
-                        continue
-                    legacy_owners[old_role] = (
-                        persona_relation_identity(old_persona), old_persona.name or ""
-                    )
-            else:
-                legacy_owners = {rid: ("", "") for rid in core.persona_legacy_sources()}
-            # 解析失败（管理器未就绪、读盘抖动）时 persona_relation_identity 为空；
-            # 空绑定会删掉账号别名，把已有关系打回本角色桶。没有身份就不绑定。
+            persona = source.cached_persona_for_umo(umo) if source is not None else None
             identity = persona_relation_identity(persona)
-            if identity:
-                core.bind_persona_relation(
-                    identity,
-                    getattr(persona, "name", "") or "",
-                    legacy_owners,
-                    legacy_relation_key=legacy_persona_relation_identity(persona),
-                    user_id=self._sender(event),
-                )
             # 自动认定称呼：只在这个人还没有任何称呼时填一次，之后换名片也不会改口；
             # 用户 /叫我 设过的更碰不到。纯图片消息也带名字，所以放在正文判空之前。
             #

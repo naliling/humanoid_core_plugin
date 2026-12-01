@@ -22,6 +22,7 @@ from unittest import mock
 
 from humanoid.config import ConfigBox
 from humanoid.llm import LLMGateway, ProviderResolver
+from humanoid.persona import Persona
 from humanoid.role_manager import RoleManager
 from humanoid.state import StateStore
 
@@ -42,16 +43,30 @@ def _build():
     return RoleManager(store, box, log, resolver, gateway, None), store, log
 
 
+class _WarmupPersonaSource:
+    def __init__(self, personas):
+        self.personas = personas
+        self.restored = {}
+
+    def restore(self, role_id, umo):
+        self.restored[role_id] = umo
+
+    async def persona_for_umo(self, umo, *, refresh=False):
+        return self.personas.get(umo)
+
+
 class PrewarmTest(unittest.IsolatedAsyncioTestCase):
-    async def test_roles_already_in_state_are_started_on_load(self):
-        """状态里出现过的角色，加载时就要把循环起起来，而不是等人来敲一下。"""
+    async def test_unresolved_legacy_roles_are_not_started_or_deleted(self):
+        """没有可解析的人格时，历史桶不预热也不删除，等待人工盘点。"""
         manager, store, _log = _build()
         roles = store.data.setdefault("roles", {})
-        roles["alice"] = {}
-        roles["bob"] = {}
+        roles["alice"] = {"self": {"last_umo": "umo-a"}, "users": {}}
+        roles["bob"] = {"self": {"last_umo": "umo-b"}, "users": {}}
         await manager.start()
         try:
-            self.assertEqual(set(manager._instances), {"alice", "bob"})
+            self.assertEqual(set(manager._instances), set())
+            self.assertEqual(set(store.data["roles"]), {"alice", "bob"})
+            self.assertEqual({row["role_id"] for row in manager.legacy_role_inventory()}, {"alice", "bob"})
             for inst in manager.get_all():
                 self.assertTrue(inst._started, f"{inst.role_id} 没有启动")
                 self.assertTrue(inst._tasks, f"{inst.role_id} 没有后台循环")
@@ -70,6 +85,48 @@ class PrewarmTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(names), len(set(names)), f"出现同名循环: {names}")
         finally:
             await manager.stop()
+
+
+class PersonaCoreRoutingTest(unittest.IsolatedAsyncioTestCase):
+    async def test_startup_deduplicates_persona_and_skips_unresolved_bots(self):
+        manager, store, _log = _build()
+        store.data["roles"] = {
+            "bot-a": {"self": {"last_umo": "umo-a"}, "users": {}},
+            "bot-b": {"self": {"last_umo": "umo-b"}, "users": {}},
+            "unknown-a": {"self": {"last_umo": "umo-unknown-a"}, "users": {}},
+            "unknown-b": {"self": {}, "users": {}},
+        }
+        source = _WarmupPersonaSource({
+            "umo-a": Persona(name="Alice", persona_id="p1"),
+            "umo-b": Persona(name="Alice", persona_id="p1"),
+        })
+        manager._persona_source = source
+
+        with mock.patch("humanoid.role_manager.HumanoidCoreInstance.start", new=mock.AsyncMock(return_value=True)), \
+             mock.patch("humanoid.role_manager.HumanoidCoreInstance.stop", new=mock.AsyncMock()):
+            await manager.start()
+            try:
+                self.assertEqual(set(manager._instances), {"persona-id:p1"})
+                self.assertEqual(store.data["persona_core_roles"]["persona-id:p1"], "persona-id:p1")
+                self.assertEqual(manager.resolve_role_alias("bot-b"), "persona-id:p1")
+                self.assertIs(manager.get_or_create_for_persona("bot-b", "persona-id:p1", "Alice"), manager.get_or_create("persona-id:p1"))
+                self.assertNotIn("bot-a", store.data["roles"])
+                self.assertIn("bot-b", store.data["roles"])
+                self.assertEqual(store.data["persona_core_migrations"]["bot-b"]["conflicts"], ["last_umo"])
+                self.assertIn("unknown-a", store.data["roles"])
+                self.assertIn("unknown-b", store.data["roles"])
+                self.assertIn("persona-id:p1", source.restored)
+            finally:
+                await manager.stop()
+
+    async def test_role_alias_with_multiple_personas_is_ambiguous(self):
+        manager, _store, _log = _build()
+        first = manager.get_or_create_for_persona("bot-x", "persona-id:a", "Alice")
+        second = manager.get_or_create_for_persona("bot-x", "persona-id:b", "Bob")
+
+        self.assertIsNot(first, second)
+        self.assertIsNone(manager.resolve_role_alias("bot-x"))
+        self.assertTrue(manager.persona_route_info("bot-x")["ambiguous"])
 
 
 class DeadLoopTest(unittest.IsolatedAsyncioTestCase):

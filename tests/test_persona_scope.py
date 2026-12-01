@@ -73,7 +73,25 @@ class PersonaRelationScopeTest(unittest.TestCase):
         self.assertEqual(scope.get_user("42", "nickname"), None)
         self.assertEqual(data["roles"]["old"]["users"]["42"]["nickname"], "local")
         self.assertEqual(data["persona_relations"], {})
-        self.assertEqual(data["persona_legacy_migrations"]["old"], "")
+        self.assertNotIn("old", data["persona_legacy_migrations"])
+
+    def test_unresolved_legacy_owner_can_be_retried_after_resolution(self):
+        data = {
+            "roles": {"old": {"self": {"timezone_city": "Tokyo"}, "users": {"42": {"nickname": "local"}}}},
+            "persona_relations": {},
+            "persona_legacy_migrations": {},
+        }
+        scope = RoleScope(data, "new")
+        scope.bind_persona("", "", {"old": ("", "")})
+        self.assertNotIn("old", data["persona_legacy_migrations"])
+        self.assertEqual(data["roles"]["old"]["users"]["42"]["nickname"], "local")
+
+        identity = "persona-id:resolved"
+        self.assertTrue(scope.bind_persona(identity, "Alice", {"old": (identity, "Alice")}))
+        self.assertEqual(scope.get_user("42", "nickname"), "local")
+        self.assertEqual(data["persona_legacy_migrations"]["old"], identity)
+        self.assertEqual(data["roles"]["old"]["users"], {})
+        self.assertEqual(data["roles"]["old"]["self"]["timezone_city"], "Tokyo")
 
     def test_legacy_merge_keeps_max_top_level_interaction_and_earliest_first_met(self):
         data = {

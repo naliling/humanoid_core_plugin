@@ -926,12 +926,12 @@ class KnownRolesCacheTest(unittest.TestCase):
     def test_known_roles_grows_without_rescanning_state(self):
         star, _tmp = _fresh_plugin()
         self.assertEqual(star._known_roles, set())
-        star._core(FakeEvent("/你的状态", self_id="88888"))
-        self.assertIn("88888", star._known_roles)
+        asyncio.run(star._core_for_event(FakeEvent("/你的状态", self_id="88888")))
+        self.assertIn("persona-id:default", star._known_roles)
         unknown = star._known_role_ids(exclude="99999")
-        self.assertIn("88888", unknown)
-        self.assertNotIn("default", unknown)
-        star._core(FakeEvent("/你的状态", self_id="99999"))
+        self.assertIn("persona-id:default", unknown)
+        self.assertNotIn("88888", unknown)
+        asyncio.run(star._core_for_event(FakeEvent("/你的状态", self_id="99999")))
         self.assertNotIn("99999", star._known_role_ids(exclude="99999"))
 
     def test_broken_state_does_not_break_the_cache(self):

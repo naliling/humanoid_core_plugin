@@ -461,6 +461,65 @@ class BadUserEntriesAreRepairedTest(unittest.TestCase):
         self.assertEqual(scope3.all_user_ids(), [])
 
 
+class PersonaRoutingStateMigrationTest(unittest.TestCase):
+    def test_v4_state_preserves_roles_and_relations_while_adding_v5_routes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            relations = {"persona-id:p1": {"name": "Alice", "users": {"42": {"nickname": "shared"}}}}
+            accounts = {"bot-a": {"42": "persona-id:p1"}}
+            _write_json(path, {
+                "_state_version": 4,
+                "roles": {"bot-a": {"self": {"timezone_city": "Tokyo"}, "users": {"42": {"nickname": "legacy"}}}},
+                "persona_relations": relations,
+                "persona_legacy_migrations": {"old-bot": "persona-id:p1"},
+                "role_accounts": accounts,
+            })
+            store = StateStore(path, lambda: 60.0, RecordingLogger())
+            store.load("2026-01-01")
+
+            self.assertEqual(store.data["_state_version"], STATE_VERSION)
+            self.assertEqual(store.data["roles"]["bot-a"]["self"]["timezone_city"], "Tokyo")
+            self.assertEqual(store.data["roles"]["bot-a"]["users"]["42"]["nickname"], "legacy")
+            self.assertEqual(store.data["persona_relations"], relations)
+            self.assertEqual(store.data["persona_legacy_migrations"]["old-bot"], "persona-id:p1")
+            self.assertEqual(store.data["role_accounts"], accounts)
+            self.assertEqual(store.data["persona_core_roles"], {})
+            self.assertEqual(store.data["persona_role_aliases"], {})
+            self.assertEqual(store.data["persona_core_labels"], {})
+
+            self.assertTrue(store.flush_sync())
+            saved = _read_json(path)
+            self.assertEqual(saved["roles"]["bot-a"]["self"]["timezone_city"], "Tokyo")
+            self.assertEqual(saved["roles"]["bot-a"]["users"]["42"]["nickname"], "legacy")
+            self.assertEqual(saved["persona_relations"], relations)
+            self.assertEqual(saved["persona_core_roles"], {})
+
+
+    def test_v5_routes_rekey_persona_instances_and_alias_targets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            _write_json(path, {
+                "_state_version": 5,
+                "roles": {"bot-a": {"self": {"timezone_city": "Tokyo"}, "users": {"42": {"nickname": "legacy"}}}},
+                "persona_relations": {"persona-id:p1": {"name": "Alice", "users": {"42": {"nickname": "shared"}}}},
+                "role_accounts": {"bot-a": {"42": "persona-id:p1"}},
+                "persona_core_roles": {"p1": "bot-a"},
+                "persona_role_aliases": {"bot-a": ["p1"]},
+                "persona_core_labels": {"p1": "Alice"},
+            })
+            store = StateStore(path, lambda: 60.0, RecordingLogger())
+            store.load("2026-01-01")
+
+            self.assertEqual(store.data["_state_version"], STATE_VERSION)
+            self.assertEqual(store.data["persona_core_roles"], {"persona-id:p1": "persona-id:p1"})
+            self.assertEqual(store.data["persona_role_aliases"], {"bot-a": ["persona-id:p1"]})
+            self.assertEqual(store.data["persona_core_labels"], {"persona-id:p1": "Alice"})
+            self.assertEqual(store.data["roles"]["bot-a"]["self"]["timezone_city"], "Tokyo")
+            self.assertEqual(store.data["persona_relations"]["persona-id:p1"]["users"]["42"]["nickname"], "shared")
+            self.assertEqual(store.data["role_accounts"]["bot-a"]["42"], "persona-id:p1")
+            self.assertTrue(store._dirty)
+
+
 class UnknownTopLevelKeysTest(unittest.TestCase):
     """P2-05：迁移后顶层只允许 schema 明确列出的 state 容器。"""
 
@@ -476,13 +535,13 @@ class UnknownTopLevelKeysTest(unittest.TestCase):
             log = RecordingLogger()
             store = StateStore(path, lambda: 60.0, log)
             store.load("2026-01-01")
-            self.assertEqual(sorted(store.data), ["_state_version", "persona_legacy_migrations", "persona_relations", "role_accounts", "roles"] )
+            self.assertEqual(sorted(store.data), ["_state_version", "persona_core_labels", "persona_core_migrations", "persona_core_roles", "persona_legacy_migrations", "persona_relations", "persona_role_aliases", "role_accounts", "roles"] )
             self.assertIn("current_process", log.text("warning"))
             self.assertEqual(store.data["roles"]["default"]["self"]["energy"], 88.0)
             self.assertEqual(store.data["roles"]["default"]["users"]["42"]["nickname"], "阿")
             self.assertTrue(store.flush_sync())
             saved = _read_json(path)
-            self.assertEqual(sorted(saved), ["_state_version", "persona_legacy_migrations", "persona_relations", "role_accounts", "roles"] )
+            self.assertEqual(sorted(saved), ["_state_version", "persona_core_labels", "persona_core_migrations", "persona_core_roles", "persona_legacy_migrations", "persona_relations", "persona_role_aliases", "role_accounts", "roles"] )
             self.assertNotIn("current_process", saved)
             self.assertNotIn("备注", saved)
 

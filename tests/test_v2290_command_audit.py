@@ -56,6 +56,7 @@ ADMIN_GROUP = (
     ("cmd_set_char_name", "拟人 参照名称 小雨"),
     # v3.1.44：`/拟人 角色` 看各身份档案（issue #11 第 4 条），同样只给管理员。
     ("cmd_roles", "拟人 角色"),
+    ("cmd_legacy_buckets", "拟人 旧桶"),
     ("cmd_diagnose", "拟人 诊断"),
     ("cmd_settings", "拟人 设置"),
     ("cmd_reload", "拟人 重载"),
@@ -91,8 +92,8 @@ class CommandRegistrationTest(unittest.TestCase):
         self.assertEqual(len(top), 11, f"顶层指令数变了：{sorted(top)}")
         # v2.28.11 多了 `/拟人 时间 城市`（设置她的城市），12 → 13。
         # v3.1.44 多了 `/拟人 角色`（看各身份档案，issue #11 第 4 条），13 → 14。
-        # v3.1.61 多了 `/拟人 清除自动称呼`（清存量自动认定的称呼），14 → 15。
-        self.assertEqual(len(grouped), 15, f"管理指令数变了：{sorted(grouped)}")
+        # v3.1.61 多了 `/拟人 清除自动称呼`；v3.1.65 多了只读 `/拟人 旧桶`，15 → 16。
+        self.assertEqual(len(grouped), 16, f"管理指令数变了：{sorted(grouped)}")
 
     def test_command_names_cover_every_registered_command(self):
         """`COMMAND_NAMES` 是「这条消息是不是指令」的唯一判据，漏一条就少一条。
@@ -259,6 +260,7 @@ class CommandIsNotChatTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(fn("亲密状态", wake_command=False), "没被唤醒的群发言不该当指令")
 
     async def test_intimacy_status_does_not_touch_chat_bookkeeping(self):
+        await self.star._core_for_event(FakeEvent("setup"))
         """指令不是交谈：不记「TA 说过的话」、不算今日发言数、不扣精力。"""
         core = self.star._core(FakeEvent("x"))
         before_count = core.scope.get_self("daily_msg_count", 0)
@@ -276,6 +278,7 @@ class CommandIsNotChatTest(unittest.IsolatedAsyncioTestCase):
                                msg="指令不该扣精力")
 
     async def test_a_real_chat_message_still_books(self):
+        await self.star._core_for_event(FakeEvent("setup"))
         """对照组：真聊天必须照常记账——否则上面那条断言只是「什么都没生效」。"""
         core = self.star._core(FakeEvent("x"))
         before_count = core.scope.get_self("daily_msg_count", 0)

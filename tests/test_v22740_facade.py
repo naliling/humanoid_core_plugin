@@ -55,6 +55,20 @@ class FacadeReadOnlyTest(unittest.TestCase):
             "门面不该因为一次查询就凭空造出一个角色",
         )
 
+    def test_persona_alias_resolves_and_ambiguous_alias_fails_closed(self):
+        core = self.h.roles.get_or_create_for_persona("bot-a", "persona-id:a", "Alice")
+        self.h.roles.get_or_create_for_persona("bot-b", "persona-id:a", "Alice")
+
+        self.assertEqual(self.facade.role_ids(), ["bot1", "persona-id:a"])
+        self.assertNotIn("bot-b", self.facade.role_ids())
+        self.assertIs(self.facade._core("bot-b"), core)
+
+        self.h.roles.get_or_create_for_persona("bot-b", "persona-id:b", "Bob")
+        before = [inst.role_id for inst in self.h.roles.get_all()]
+        self.assertIsNone(self.facade._core("bot-b"))
+        self.assertIsNone(self.facade.brief("bot-b", "10001"))
+        self.assertEqual([inst.role_id for inst in self.h.roles.get_all()], before)
+
     def test_brief_does_not_touch_state(self):
         before = dict(self.h.core.scope.self_state)
         self.facade.brief("bot1", "10001")

@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-STATE_VERSION = 4
+STATE_VERSION = 6
 
 # ── 落盘体积 / 节奏（P1-4）──────────────────────────────────────────────
 # 状态是**全量重写**的：体积越大，每次序列化 + 写盘越贵。默认 60 秒一次时，
@@ -71,6 +71,9 @@ _CONTAINER_FIELDS: dict[str, type] = {
     "persona_relations": dict,
     "persona_legacy_migrations": dict,
     "role_accounts": dict,
+    "persona_core_roles": dict,
+    "persona_role_aliases": dict,
+    "persona_core_labels": dict, "persona_core_migrations": dict,
 }
 
 # 旧版单角色结构里属于“角色自身”的字段。
@@ -103,7 +106,7 @@ _LEGACY_TOP_LEVEL = (
 
 
 def default_state(today: str = "", cycle_day: int = 1) -> dict[str, Any]:
-    """v4 存角色自身状态，以及按人格名归属的跨 bot 用户关系档案。
+    """v6 以稳定人格 ID 为实例键，并跟踪可安全迁移的旧 BOT 桶。
 
     bot 的 self 设置仍留在 roles；persona_relations 只保存用户关系数据。
     """
@@ -113,6 +116,9 @@ def default_state(today: str = "", cycle_day: int = 1) -> dict[str, Any]:
         "persona_relations": {},
         "persona_legacy_migrations": {},
         "role_accounts": {},
+        "persona_core_roles": {},
+        "persona_role_aliases": {},
+        "persona_core_labels": {}, "persona_core_migrations": {},
     }
 
 
@@ -431,7 +437,7 @@ class StateStore:
         self._dirty_event.set()
 
     def _migrate(self, raw: dict[str, Any], fresh: dict[str, Any], cycle_length: int) -> dict[str, Any]:
-        """把任意旧版结构收敛成 v4：角色 self 独立，用户关系可按 persona 归属。
+        """把任意旧版结构收敛成 v6：角色 self 独立，用户关系与 BOT 路由可按 persona 归属。
 
         v2.12 之前的 `_migrate` 有两个坑：一是把角色字段再复制一份到顶层「保兼容」，
         多角色下那份拷贝只属于恰好排在第一个的角色；二是 `roles` 为空时按 set 顺序逐个
@@ -464,6 +470,8 @@ class StateStore:
                 if key != "roles":
                     repaired = True
 
+        self._normalize_persona_routes(state)
+
         for role_id, role_data in list(roles.items()):
             if not isinstance(role_data, dict):
                 # 静默重置会把「谁的档案被吞了」这件事藏起来：带上原类型记一条。
@@ -495,23 +503,72 @@ class StateStore:
             # 修过的坏值必须落盘，否则下次启动又读到同一份坏数据。
             self.mark_dirty()
 
-        # 顶层严格限制为角色 self、persona 关系档案及其迁移标记。
+        # 顶层严格限制为角色状态、persona 关系档案及稳定实例路由索引。
         allowed_top = {
             "_state_version", "roles", "persona_relations", "role_accounts",
-            "persona_legacy_migrations",
+            "persona_legacy_migrations", "persona_core_roles",
+            "persona_role_aliases", "persona_core_labels", "persona_core_migrations",
         }
         unknown = [key for key in state if key not in allowed_top]
         for key in unknown:
             state.pop(key, None)
         if unknown:
             self._warn(
-                "状态文件顶层有未知键，已删除（只允许版本、roles、persona_relations 与迁移标记）："
+                "状态文件顶层有未知键，已删除（只允许版本、角色状态、人格关系与路由索引）："
                 + "、".join(repr(key) for key in unknown)
             )
             self.mark_dirty()
 
         state["_state_version"] = STATE_VERSION
         return state
+
+    def _normalize_persona_routes(self, state: dict[str, Any]) -> None:
+        """v6: persona identity is the canonical instance key; prior BOT keys become aliases."""
+        core_roles = state.get("persona_core_roles")
+        aliases = state.get("persona_role_aliases")
+        labels = state.get("persona_core_labels")
+        if not all(isinstance(value, dict) for value in (core_roles, aliases, labels)):
+            return
+        normalized_aliases: dict[str, list[str]] = {}
+        for alias, raw_identities in aliases.items():
+            values = raw_identities if isinstance(raw_identities, (list, tuple, set)) else [raw_identities]
+            identities = []
+            for raw_identity in values:
+                identity = str(raw_identity or "").strip()
+                if identity:
+                    identities.append(identity if identity.startswith("persona-id:") else f"persona-id:{identity}")
+            normalized_aliases[str(alias)] = list(dict.fromkeys(identities))
+        aliases_changed = dict(aliases) != normalized_aliases
+        aliases.clear()
+        aliases.update(normalized_aliases)
+        normalized_roles: dict[str, str] = {}
+        normalized_labels: dict[str, Any] = {}
+        changed = aliases_changed
+        for raw_identity, raw_role in list(core_roles.items()):
+            identity = str(raw_identity or "").strip()
+            if not identity:
+                continue
+            canonical = identity if identity.startswith("persona-id:") else f"persona-id:{identity}"
+            old_role = str(raw_role or "").strip()
+            if old_role and old_role != canonical:
+                values = aliases.setdefault(old_role, [])
+                if canonical not in values:
+                    values.append(canonical)
+            label = labels.get(raw_identity)
+            if label and canonical not in normalized_labels:
+                normalized_labels[canonical] = label
+            normalized_roles[canonical] = canonical
+            changed = changed or canonical != raw_identity or old_role != canonical
+        if dict(core_roles) != normalized_roles:
+            core_roles.clear()
+            core_roles.update(normalized_roles)
+            changed = True
+        if dict(labels) != normalized_labels:
+            labels.clear()
+            labels.update(normalized_labels)
+            changed = True
+        if changed:
+            self.mark_dirty()
 
     def _repair_bad_users(self, role_id: Any, users: dict[str, Any]) -> bool:
         """把 users[*] 里不是对象的条目重置为 {}，返回是否修过（P1-5）。

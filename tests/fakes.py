@@ -112,7 +112,7 @@ class FakeContext:
     raise_on_get_all: bool = False
     raise_on_get_using: bool = False
     using_calls: list[tuple[Any, ...]] = field(default_factory=list)
-    persona_manager: Any = None
+    persona_manager: Any = field(default_factory=lambda: FakePersonaManager(default=fake_persona("测试人格", "测试人设")))
     conversation_manager: Any = None
 
     def _inst_map(self) -> dict[str, Any]:

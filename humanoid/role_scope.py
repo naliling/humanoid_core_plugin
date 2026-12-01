@@ -192,8 +192,6 @@ class RoleScope:
                 owner_id = str(raw_owner or "").strip()
                 owner_name = owner_id
             if not owner_id:
-                migrations[source_role] = ""
-                changed = True
                 continue
             bucket = ensure_bucket(owner_id, owner_name)
             role_data = roles.get(source_role)

@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 
 from .astrbot_stub import install as install_astrbot_stub
-from .fakes import FakeContext, FakeProvider
+from .fakes import FakeContext, FakePersonaManager, FakeProvider, fake_persona
 
 # 真实环境里 AstrBot 自己会把这些模块准备好；只有在缺框架的机器上才需要补。
 install_astrbot_stub()
@@ -169,7 +169,7 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
         self.provider = FakeProvider("p1", reply=GOOD_SCHEDULE)
-        self.ctx = FakeContext(chat_providers=[self.provider])
+        self.ctx = FakeContext(chat_providers=[self.provider], persona_manager=FakePersonaManager(default=fake_persona("Alice", "Default persona")))
         self.raw = {
             "timezone_city": "北京",
             "schedule_provider_name": "p1",
@@ -180,6 +180,7 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
         main_module.get_astrbot_data_path = lambda: str(self.tmp)
         self.star = main_module.HumanoidCore(self.ctx, self.raw)
         await self.star.initialize()
+        await self.star._core_for_event(FakeEvent("setup", self_id="99999"))
 
     async def asyncTearDown(self) -> None:
         await self.star.terminate()
@@ -323,7 +324,7 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
         out = await collect(self.star.cmd_set_nickname(event))
         self.assertIn("宝宝", out[0])
 
-        core = self.star._core(FakeEvent("/你的状态", sender="3881756548"))
+        core = await self.star._core_for_event(FakeEvent("/你的状态", sender="3881756548"))
         self.assertEqual(core.mood.nickname("3881756548"), "宝宝")
         data = core._state_store.data
         bucket = data.get("persona_relations", {}).get("persona-id:a", {}).get("users", {})
@@ -331,6 +332,67 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
         # 再走一次消息钩子，账号别名不能被清掉
         await self.star.on_message(FakeEvent("在吗", sender="3881756548"))
         self.assertEqual(core.mood.nickname("3881756548"), "宝宝")
+
+    async def test_bots_with_same_persona_share_core_before_self_id_routing(self):
+        from .fakes import FakeConversationManager, FakePersonaManager, fake_persona
+
+        self.ctx.persona_manager = FakePersonaManager(
+            personas={"a": fake_persona("Alice", "Persona A")}
+        )
+        conversations = FakeConversationManager({})
+        self.ctx.conversation_manager = conversations
+        first_event = FakeEvent("hello", sender="user-a", self_id="3632823490")
+        second_event = FakeEvent("hello", sender="user-b", self_id="3989477337")
+        conversations.binding[first_event.unified_msg_origin] = "a"
+        conversations.binding[second_event.unified_msg_origin] = "a"
+
+        first = await self.star._core_for_event(first_event)
+        count_after_first = len(self.star.role_manager.get_all())
+        second = await self.star._core_for_event(second_event)
+
+        self.assertIs(first, second)
+        self.assertEqual(len(self.star.role_manager.get_all()), count_after_first)
+        identity = "persona-id:a"
+        self.assertEqual(self.star._state_store.data["persona_core_roles"][identity], first.role_id)
+        self.assertEqual(self.star._state_store.data["persona_role_aliases"]["3989477337"], [identity])
+        self.assertNotIn("3989477337", self.star._state_store.data["roles"])
+
+        unresolved = await self.star._core_for_event(
+            FakeEvent("hello", sender="user-c", self_id="unknown_selfid")
+        )
+        self.assertIsNone(unresolved)
+        self.assertEqual(len(self.star.role_manager.get_all()), count_after_first)
+        self.assertNotIn("unknown_selfid", self.star._state_store.data["roles"])
+        self.assertIsNot(unresolved, first)
+
+    async def test_one_bot_switching_personas_does_not_replace_first_core_cache(self):
+        from .fakes import FakeConversationManager, FakePersonaManager, fake_persona
+
+        self.ctx.persona_manager = FakePersonaManager(
+            personas={
+                "a": fake_persona("Alice", "Persona A"),
+                "b": fake_persona("Bob", "Persona B"),
+            }
+        )
+        conversations = FakeConversationManager({})
+        self.ctx.conversation_manager = conversations
+        first_event = FakeEvent("hello", sender="user-a", self_id="3632823490")
+        second_event = FakeEvent("hello", sender="user-b", self_id="3632823490")
+        conversations.binding[first_event.unified_msg_origin] = "a"
+        conversations.binding[second_event.unified_msg_origin] = "b"
+        source = self.star.persona_source
+
+        first = await self.star._core_for_event(first_event)
+        self.assertEqual(first.char_name(), "Alice")
+        self.assertEqual(source.cached_name(first.role_id), "Alice")
+        second = await self.star._core_for_event(second_event)
+
+        self.assertIsNot(first, second)
+        self.assertEqual(source.umo_for(first.role_id), first_event.unified_msg_origin)
+        self.assertEqual(source.cached_name(first.role_id), "Alice")
+        self.assertEqual(source.umo_for(second.role_id), second_event.unified_msg_origin)
+        self.assertEqual(second.char_name(), "Bob")
+        self.assertEqual(source.cached_name(second.role_id), "Bob")
 
     async def test_view_schedule(self):
         out = await collect(self.star.cmd_view_schedule(FakeEvent("/查看日程")))
@@ -695,14 +757,14 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
         await self.star.terminate()  # 再来一次不应抛异常
 
     async def test_state_file_written_on_terminate(self):
-        core = self.star._core(FakeEvent("/你的状态"))
+        core = await self.star._core_for_event(FakeEvent("/你的状态"))
         core.mood.set_nickname("10001", "落盘测试")
         await self.star.terminate()
         state_files = list(Path(self.tmp).rglob("state.json"))
         self.assertTrue(state_files, "终止时应把状态写到 state.json")
         saved = json.loads(state_files[0].read_text(encoding="utf-8"))
         self.assertEqual(
-            saved["roles"]["99999"]["users"]["10001"]["nickname"], "落盘测试"
+            saved["persona_relations"]["persona-id:default"]["users"]["10001"]["nickname"], "落盘测试"
         )
 
 

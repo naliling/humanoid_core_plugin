@@ -280,6 +280,7 @@ class SiblingChatWiringTest(unittest.IsolatedAsyncioTestCase):
         main_module.get_astrbot_data_path = lambda: str(self.tmp)
         self.star = main_module.HumanoidCore(self.ctx, self.raw)
         await self.star.initialize()
+        await self.star._core_for_event(FakeEvent("setup"))
         # `_known_role_ids` 只认本进程见过的角色 id：登记一个「兄弟 bot」。
         # v3.0.0（P2-08）：这个集合改成进程内维护（加载时从状态重建、角色实例创建时
         # 增长），生产路径由兄弟 bot 自己的实例经 _core 登记；测试手工塞状态后要同步
@@ -392,10 +393,10 @@ class SiblingChatWiringTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_sibling_message_is_not_recorded_as_mood_or_body(self):
         """兄弟 bot 的发言仍然不进她的情绪/身体账——只有「回不回」变了。"""
-        core = self.star._core(FakeEvent("/你的状态"))
+        core = await self.star._core_for_event(FakeEvent("/你的状态"))
         await self.star.on_message(FakeEvent("兄弟 bot 在群里说了句话", sender=SIBLING))
         self.assertFalse(core.mood.has_profile(SIBLING), "兄弟 bot 不该有情绪档案")
-        users = self.star._state_store.data["roles"][SELF_ID].get("users", {}) or {}
+        users = self.star._state_store.data["persona_relations"]["persona-id:default"].get("users", {}) or {}
         self.assertNotIn(SIBLING, users, "兄弟 bot 不该进用户档（身体/情绪都不该记）")
 
     async def test_sibling_is_still_blocked_when_no_quota_left_even_in_group(self):

@@ -230,7 +230,8 @@ class CommandFilter(unittest.TestCase):
                    "mood_use_llm_for_delta": False}
             star = main_module.HumanoidCore(ctx, raw)
             await star.initialize()
-            core = star._core(FakeEvent("x", sender="10001"))
+            await star._core_for_event(FakeEvent("setup"))
+            core = await star._core_for_event(FakeEvent("x", sender="10001"))
             random.seed(0)
             before = core.mood.profile("10001")["affection"]
             for _ in range(6):
@@ -287,7 +288,7 @@ class ReplyCapture(unittest.TestCase):
     def test_response_hook_records_and_decorating_does_not_dup(self):
         async def scenario(star, FakeEvent):
             ev = FakeEvent("x", sender="90009")
-            core = star._core(ev)
+            core = await star._core_for_event(ev)
             await star.note_her_reply(ev, self._Resp("今晚我做饭了。"))
             ev.get_result = lambda: self._Result("（前缀）今晚我做饭了。")
             await star.capture_reply_on_send(ev)
@@ -300,7 +301,7 @@ class ReplyCapture(unittest.TestCase):
         """没有 on_llm_response 时（第三方 runner），发送前兜底必须记上。"""
         async def scenario(star, FakeEvent):
             ev = FakeEvent("x", sender="90010")
-            core = star._core(ev)
+            core = await star._core_for_event(ev)
             ev.get_result = lambda: self._Result("在的，刚收拾完厨房。")
             await star.capture_reply_on_send(ev)
             spoke = core.mood.spoke("90010")
@@ -313,7 +314,7 @@ class ReplyCapture(unittest.TestCase):
         """指令回复（GENERAL_RESULT）不是她的发言，不入库。"""
         async def scenario(star, FakeEvent):
             ev = FakeEvent("x", sender="90011")
-            core = star._core(ev)
+            core = await star._core_for_event(ev)
             ev.get_result = lambda: self._Result("好感度 35.0/100", ctype="GENERAL_RESULT")
             await star.capture_reply_on_send(ev)
             self.assertEqual(core.mood.spoke("90011"), [])
@@ -340,7 +341,7 @@ class WakeWordChat(unittest.TestCase):
             try:
                 # 群里用 / 唤醒说普通聊天：message_str 已被剪成「今天好累」
                 ev = FakeEvent("今天好累", sender="90012", private=False, raw_text="/今天好累")
-                core = star._core(ev)
+                core = await star._core_for_event(ev)
                 await star.on_message(ev)
                 lm = core.scope.get_user("90012", "last_message")
                 self.assertTrue(lm, "唤醒词聊天被当成指令丢了：last_message 为空")

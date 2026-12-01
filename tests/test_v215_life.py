@@ -177,8 +177,8 @@ class PersonaSourceTest(unittest.TestCase):
         self.assertFalse(self.run_it(src.persona("bot1")).usable)
 
     def test_missing_persona_manager_returns_empty(self):
-        self.assertIsNone(FakeContext().persona_manager)
-        self.assertEqual(self.run_it(resolve_persona(FakeContext(), "")), Persona())
+        self.assertIsNone(FakeContext(persona_manager=None).persona_manager)
+        self.assertEqual(self.run_it(resolve_persona(FakeContext(persona_manager=None), "")), Persona())
 
     def test_truncate_cuts_on_line_boundary(self):
         text = "\n".join(f"第{i}行人设内容写得很清楚" for i in range(200))

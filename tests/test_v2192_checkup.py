@@ -324,7 +324,7 @@ class MainSurfaceTest(unittest.IsolatedAsyncioTestCase):
         await self.star.terminate()
 
     async def test_settings_summary_lists_admins_readably(self):
-        core = self.star._core(FakeEvent("/拟人设置"))
+        core = await self.star._core_for_event(FakeEvent("/拟人设置"))
         text = self.star._settings_summary(core)
         self.assertIn("10001、10002", text, text)
         self.assertNotIn("('10001',", text, "把 tuple 的 repr 直接端给用户了")
@@ -336,7 +336,7 @@ class MainSurfaceTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("- 天气：\n", out, "留一行空的「天气：」最没用")
 
     async def test_contract_does_not_carry_setup_manual(self):
-        core = self.star._core(FakeEvent("/x"))
+        core = await self.star._core_for_event(FakeEvent("/x"))
         contract = build_contract(core)
         self.assertEqual(contract["weather"], "", contract["weather"])
 

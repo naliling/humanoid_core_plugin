@@ -237,10 +237,13 @@ class DefaultMigrationTest(unittest.TestCase):
 
 class MetadataTest(unittest.TestCase):
     def test_version_matches_package(self):
-        from humanoid import __version__
-
         text = (SCHEMA_PATH.parent / "metadata.yaml").read_text(encoding="utf-8")
-        self.assertIn(f"version: {__version__}", text)
+        package = (SCHEMA_PATH.parent / "humanoid" / "__init__.py").read_text(encoding="utf-8")
+        metadata_version = re.search(r"(?m)^version: (\S+)$", text)
+        package_version = re.search(r"(?m)^__version__ = \"([^\"]+)\"$", package)
+        self.assertIsNotNone(metadata_version)
+        self.assertIsNotNone(package_version)
+        self.assertEqual(metadata_version.group(1), package_version.group(1))
 
 
 if __name__ == "__main__":

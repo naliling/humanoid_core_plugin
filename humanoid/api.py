@@ -149,7 +149,11 @@ class CoreFacade:
         if not self._alive():
             return []
         try:
-            return [str(inst.role_id) for inst in self._roles.get_all()]
+            return list(dict.fromkeys(str(inst.role_id) for inst in self._roles.get_all()))
+
+
+
+
         except Exception:
             return []
 
@@ -167,8 +171,12 @@ class CoreFacade:
         if not self._alive():
             return None
         try:
+            resolver = getattr(self._roles, "resolve_role_alias", None)
+            target = resolver(str(role_id)) if callable(resolver) else str(role_id)
+            if target is None:
+                return None
             for inst in self._roles.get_all():
-                if str(getattr(inst, "role_id", "")) == str(role_id):
+                if str(getattr(inst, "role_id", "")) == str(target):
                     return inst
         except Exception:
             return None

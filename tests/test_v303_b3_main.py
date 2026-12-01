@@ -70,11 +70,12 @@ class B3MainWiringTest(unittest.IsolatedAsyncioTestCase):
         main_module.get_astrbot_data_path = lambda: str(self.tmp)
         star = main_module.HumanoidCore(ctx, base)
         await star.initialize()
+        await star._core_for_event(FakeEvent("setup"))
         self.addAsyncCleanup(star.terminate)
         return star
 
     def _user_bucket(self, star, user_id: str) -> dict:
-        return (star._state_store.data.get("roles", {}).get(SELF_ID, {}) or {}).get(
+        return (star._state_store.data.get("persona_relations", {}).get("persona-id:default", {}) or {}).get(
             "users", {}
         ).get(user_id, {}) or {}
 
