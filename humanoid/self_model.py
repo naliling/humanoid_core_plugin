@@ -445,10 +445,11 @@ class PrivateLife:
         return True
 
     def basis_level(self, affection: float) -> int:
-        """没有明确授权时的**估计**（面板会标明这是估计，不是她说过的话）。
+        """没有明确授权时的**上限估计**（面板会标明这是估计，不是她说过的话）。
 
-        作用只有一个：升级后行为连续，不至于因为「还没记过授权」而让她对谁都没
-        反应。已有授权时一律以授权为准。
+        v3.1.67：它只决定「最多能到第几步」，**不决定她想不想**。改前 0 级被她
+        当成准入，好感不到 40 就直接 False——那就是关系门槛冒充她的意愿。
+        已有授权时一律以授权为准。
         """
         try:
             aff = float(affection)
@@ -485,35 +486,50 @@ class PrivateLife:
     def allows(self, user_id: str, *, libido: float, base_libido: float,
                arousal: float, affection: float, floor: float = 0.30,
                now: Optional[float] = None) -> Consent:
-        """她的那一票。只回答「她这边想不想、能到哪一步」。"""
+        """她的那一票：先回答「她想不想」，再顺带一句「今天最多到哪」。
+
+        v3.1.67 改的就是准入这一处（用户 2026-12-04 打回）：改前没有显式授权时
+        `level = basis_level(affection)`，好感低于 40 直接 0 级 → False，等于
+        「关系不够就别想」——那是关系门槛，不是她的意愿，只是把 40/62/82 换了个
+        名字。现在拆成两件互不越权的事：
+
+        - 想不想：只看 orientation / recovery / readiness（全读她自己的数，
+          关系底子只是 readiness 里的一项，不再是开关）；
+        - 能到哪：显式授权优先；没有授权时按 basis_level 估一个**上限**，且至少留
+          一档——好感只压深度，不替她否决。
+
+        仍然硬否决的两类，都不是数值：她自己收回过（revoked）、她明确说过还没
+        给过许可（显式 level 0）。安全 / 是否同意 / 场景状态不在这里，仍归 CCB。
+        """
         now = _now_or(now)
         orientation = self.orientation_now(now)
         recovery = self.recovery_left(now)
-        raw = self.grant(user_id)
-        level = int(raw.get("level", -1)) if raw else -1
-        derived = level < 0
-        if derived:
-            level = self.basis_level(affection)
+        raw = self.grant(user_id) or {}
         if raw.get("revoked"):
             return Consent(False, 0, "她收回过对这个人那方面的许可", 0.0,
                            orientation, recovery, 0, False)
-        if level <= 0:
-            return Consent(False, 0, "她对这个人的亲密还没到那一步", 0.0,
-                           orientation, recovery, level, derived)
+        explicit = bool(raw)
+        level = int(raw.get("level", 0) or 0) if explicit else 0
+        if explicit and level <= 0:
+            return Consent(False, 0, "她对这个人还没给过那方面的许可", 0.0,
+                           orientation, recovery, 0, False)
+        # 上限：她自己给过的许可；没给过就按相处估，但至少一档。
+        ceiling = level if explicit else max(1, self.basis_level(affection))
         ready = self.readiness(libido=libido, base_libido=base_libido,
                                arousal=arousal, affection=affection, now=now)
         if orientation == ORIENT_ALONE:
             return Consent(False, 0, "她这会儿只想自己待着", ready, orientation,
-                           recovery, level, derived)
+                           recovery, ceiling, not explicit)
         if recovery > 0:
             return Consent(False, 0, "刚过后还在余韵里，身体要缓一缓", ready,
-                           orientation, recovery, level, derived)
+                           orientation, recovery, ceiling, not explicit)
         if ready < float(floor):
             return Consent(False, 0, "这会儿没那个心思", ready, orientation,
-                           recovery, level, derived)
-        cap = min(3, max(1, 1 + int(ready * 2.5)))
-        cap = min(cap, level)
-        return Consent(True, cap, "", ready, orientation, recovery, level, derived)
+                           recovery, ceiling, not explicit)
+        depth = 1 + int(ready * 2.5)
+        cap = max(1, min(3, depth, ceiling))
+        return Consent(True, cap, "", ready, orientation, recovery, ceiling,
+                       not explicit)
 
     def panel_lines(self, now: Optional[float] = None) -> List[str]:
         now = _now_or(now)
@@ -963,7 +979,8 @@ REFLECT_PROMPT = """你在帮她整理「她对自己的认识」。只输出 JS
             "evidence": ["exp:xxxx"], "confidence": 0.2}}],
   "private_life": {{"pace": "slow|steady|eager"}},
   "boundaries": [{{"text": "她不愿意的事", "level": "hard|soft", "evidence": ["exp:xxxx"]}}],
-  "grants": [{{"user": "u_id", "level": 0, "basis": "依据短句", "evidence": ["exp:xxxx"]}}],
+  "grants": [{{"user": "u_id", "level": 1, "basis": "依据短句", "evidence": ["exp:xxxx"]}}],
+  （level 1~3 是她自己给过的许可深度；只有她明确说过"还不行"才写 0，0 会挡住）
   "contradictions": [{{"statement": "和她现有条目冲突的地方", "evidence": ["exp:xxxx"]}}],
   "decisions": [{{"kind": "plan_change|goal_start|goal_drop|reach_out|retreat",
                  "context": "当时的情形，一句话", "options": ["考虑过的做法"],

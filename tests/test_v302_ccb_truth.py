@@ -198,13 +198,14 @@ class ClaimImpliesTheSceneWouldOpen(unittest.TestCase):
 class PresenceLineWiring(unittest.TestCase):
     """真链路：`build_injection` 取到的是档案里的好感 / 精力，不是写死的默认值。"""
 
-    def test_the_injected_line_carries_her_own_permission_level(self):
-        """v3.1.66：注入那句改成她自己的结论（对这个人还没到那一步），不再说门槛。"""
+    def test_the_injected_line_reads_her_own_mood(self):
+        """v3.1.67：注入那句是她此刻的心思，不是「对这个人还没到那一步」。"""
         core = _core()
         _mood(core, affection=35.0, base_affection=35.0,
               libido=41.0, base_libido=34.0)
         text = core.build_injection("u1")
-        self.assertIn("还没到那一步", text)
+        self.assertIn("没有那个心思", text)
+        self.assertNotIn("还没到那一步", text)
         self.assertNotRegex(text, r"\d+/\d+")
         self.assertNotIn(CLAIM, text)
 

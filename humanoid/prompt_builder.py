@@ -1232,6 +1232,7 @@ class PromptBuilder:
         recovery = _as_number(getattr(consent, "recovery_left", 0.0), 0.0)
         grant = int(_as_number(getattr(consent, "grant_level", 0), 0))
         cap = int(_as_number(getattr(consent, "stage_cap", 0), 0))
+        derived = bool(getattr(consent, "derived", True))
         diff = libido - base_libido
         if not bool(getattr(consent, "allowed", False)):
             # 她自己的结论先出来：不是「没到线」，是「这会儿不想」。
@@ -1251,14 +1252,21 @@ class PromptBuilder:
             bits.append("这会儿更想一个人待着")
         if recovery > 0.0:
             bits.append("刚收场，还在余韵里（约 " + str(int(recovery // 60)) + " 分钟）")
-        bits.append(
-            {
-                0: "这个人还没到能近身的位置",
-                1: "对这个人只是试探着容许",
-                2: "对这个人已经放得开",
-                3: "对这个人没有保留",
-            }.get(grant, "对这个人还没定")
-        )
+        if derived:
+            # v3.1.67：估计出来的上限不许说成「她给过的许可」——她没说过这句话。
+            bits.append(
+                "对这个人还没有明确说法，按相处估她最多到第 " + str(max(1, grant))
+                + " 步（估计，不是她说过的话）"
+            )
+        else:
+            bits.append(
+                {
+                    0: "这个人还没到能近身的位置",
+                    1: "对这个人只是试探着容许",
+                    2: "对这个人已经放得开",
+                    3: "对这个人没有保留",
+                }.get(grant, "对这个人还没定")
+            )
         if 0 < cap <= 1:
             bits.append("今天最多到擦边暧昧那一步")
         return (

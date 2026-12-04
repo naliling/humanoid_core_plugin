@@ -195,11 +195,16 @@ class PrivateLifeTest(unittest.TestCase):
     def _high(self):
         return dict(libido=60.0, base_libido=34.0, arousal=90.0, affection=95.0)
 
-    def test_grant_level_zero_blocks_even_with_high_numbers(self):
+    def test_explicit_level_zero_blocks_even_with_high_numbers(self):
+        """她自己说过「还不行」：这是她说出口的话，不是好感数字，仍然挡住。
+
+        v3.1.67 改的只是「没有授权时按好感 0 级否决」那条，显式 0 例外。
+        """
         life = PrivateLife()
         life.set_grant("u1", 0, basis="她说还不行", now=T0)
         consent = life.allows("u1", floor=0.30, now=T0, **self._high())
         self.assertFalse(consent.allowed)
+        self.assertIn("许可", consent.reason)
         self.assertEqual(consent.stage_cap, 0)
 
     def test_orientation_alone_blocks(self):
@@ -229,12 +234,39 @@ class PrivateLifeTest(unittest.TestCase):
         self.assertFalse(consent.allowed)
         self.assertIn("收回", consent.reason)
 
-    def test_derived_level_uses_affection_but_is_marked(self):
+    def test_low_affection_only_caps_depth_not_intent(self):
+        """v3.1.67：好感 30 但身体正热 → 她想；好感只压到第一档，不再否决。"""
         life = PrivateLife()
         low = life.allows("u2", floor=0.30, now=T0, libido=60.0, base_libido=34.0,
                           arousal=90.0, affection=30.0)
-        self.assertFalse(low.allowed)
+        self.assertTrue(low.allowed, "低好感不该替她决定有没有这个心思")
+        self.assertEqual(low.stage_cap, 1, "低好感只能压到最浅一档")
         self.assertTrue(low.derived, "没有明确授权时，要标明这是按关系的估计")
+
+    def test_low_affection_with_flat_numbers_is_her_own_no(self):
+        """好感低、身体也没动静 → 是「她这会儿没那个心思」，不是「关系不够」。"""
+        life = PrivateLife()
+        flat = life.allows("u2", floor=0.30, now=T0, libido=34.0, base_libido=34.0,
+                           arousal=50.0, affection=30.0)
+        self.assertFalse(flat.allowed)
+        self.assertIn("没那个心思", flat.reason)
+        self.assertEqual(flat.stage_cap, 0)
+
+    def test_grant_is_a_ceiling_not_an_order(self):
+        """有授权也只是上限：她自己想独处时照样不。"""
+        life = PrivateLife()
+        life.set_grant("u3", 3, basis="长期", now=T0)
+        life.set_orientation("alone", now=T0, ttl=3600)
+        consent = life.allows("u3", floor=0.30, now=T0 + 60, **self._high())
+        self.assertFalse(consent.allowed)
+        self.assertIn("自己待着", consent.reason)
+
+    def test_no_grant_never_yields_zero_ceiling(self):
+        """没授权时上限至少一档：0 级不再被她当成准入。"""
+        life = PrivateLife()
+        low = life.allows("u4", floor=0.30, now=T0, libido=60.0, base_libido=34.0,
+                          arousal=90.0, affection=0.0)
+        self.assertGreaterEqual(low.grant_level, 1)
 
     def test_readiness_reads_her_own_numbers(self):
         life = PrivateLife()
@@ -476,6 +508,23 @@ class CcbConsentTest(unittest.TestCase):
     def test_without_consent_behaviour_is_unchanged(self):
         self.assertIsNone(ccb.evaluate(**self._ok(libido=37.9)))
         self.assertIsNotNone(ccb.evaluate(**self._ok()))
+
+    def test_real_private_life_drives_the_gate(self):
+        """v3.1.67 端到端：好感 30 + 身体正热 → 她想，能进但只到第一档；
+        好感 30 + 身体平 → 是她自己没心思，不是「关系不够」。"""
+        life = PrivateLife()
+        hot = life.allows("u1", libido=48.0, base_libido=34.0, arousal=90.0,
+                          affection=30.0, floor=0.30, now=T0)
+        self.assertTrue(hot.allowed)
+        res = ccb.evaluate(**self._ok(consent=hot, libido=48.0, affection=30.0))
+        self.assertIsNotNone(res, "好感低不该替她否决")
+        self.assertEqual(res[2], 1, "好感低只把深度压到第一档")
+
+        flat = life.allows("u1", libido=34.0, base_libido=34.0, arousal=50.0,
+                           affection=30.0, floor=0.30, now=T0)
+        self.assertFalse(flat.allowed)
+        self.assertIsNone(ccb.evaluate(**self._ok(consent=flat, libido=34.0,
+                                                  affection=30.0)))
 
     def test_initiative_uses_readiness(self):
         allowed = Consent(True, 2, "", 0.9, "approach", 0.0, 3, True)
