@@ -261,8 +261,9 @@ class EndToEnd(unittest.TestCase):
         self._line(core)
         us = core._scope.user_state("u1")
         self.assertEqual(us.get("ccb_stage"), 2.0)
-        # 亲近欲掉回基线 → 门槛真的掉了，场景结束、清掉场景状态，不留尾巴
-        self._mood(core, libido=35.0, base_libido=34.0)
+        # 她自己没那个心思了（身体低于基线 → 意愿见底）→ 场景结束、清掉场景状态。
+        # v3.1.66 起判据是她的意愿，不再等「亲近欲掉下 38 那条线」。
+        self._mood(core, libido=20.0, base_libido=34.0)
         self._line(core)
         self.assertEqual(us.get("ccb_stage"), 0.0)
 

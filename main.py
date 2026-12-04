@@ -83,6 +83,10 @@ HELP_TEXT = f"""📖 人形化核心伴侣 指令列表 (v{__version__})
 /拟人 参照名称 小雨 —— 注入里代表她的名字（写「清除」跟随人设）
 /拟人 诊断 —— 模型链、时区、上下文大小、状态文件、冷却状态
 /拟人 重载 —— 重新读配置文件，不用重启插件
+/拟人 自我 —— 她的自我档案：稳定认知会作为背景进上下文，候选只在这里看（可「修正」「撤销」）
+/拟人 目标 —— 她想做的事：进度、卡在哪、下一步（可「目标改」「目标停」「目标续」）
+/拟人 经历 —— 她记着的事，区分真发生 / 只是打算 / 生成设定
+/拟人 决策 —— 她做过的选择、当时的理由与后来对得上没有
 
 /拟人 重置日程 —— 立刻重排当前这一段
 /拟人 日程打断 —— 让她放下手上的事，换一件做
@@ -2036,6 +2040,132 @@ class HumanoidCore(Star):
         core = await self._core_for_event(event)
         yield event.plain_result(_clip_text(core.psyche_panel(self._sender(event))))
 
+    # -------------------- 个人主体层（v3.1.66）--------------------
+    #
+    # 为什么面板要现在就加：自我认知、目标、经历都是慢变量，用户没法从聊天里
+    # 直接看出她到底有没有长出来。没有查看与修正入口，写着写着就会变成「数据在长、
+    # 人没活」。面板是人工闸门，不参与每轮上下文。
+
+    @humanoid_group.command("自我")
+    @_persona_core_required
+    async def cmd_self_model(self, event: AstrMessageEvent, argument: str = ""):
+        """用法：/拟人 自我；/拟人 自我 修正 <编号> <新说法>；/拟人 自我 撤销 <编号>"""
+        if not self._is_admin(event):
+            yield event.plain_result(NO_PERMISSION)
+            return
+        argument = _arg_after(
+            str(getattr(event, "message_str", "") or ""), "拟人 自我", "拟人自我"
+        )
+        parts = argument.replace("：", " ").split(None, 2)
+        action = parts[0] if parts else ""
+        core = await self._core_for_event(event)
+        if not action:
+            yield event.plain_result(_clip_text(core.self_panel()))
+            return
+        if action in ("修正", "改"):
+            if len(parts) < 3:
+                yield event.plain_result("用法：/拟人 自我 修正 <编号> <新的说法>（编号看 /拟人 自我）")
+                return
+            yield event.plain_result(_clip_text(core.self_correct(parts[1], parts[2])))
+            return
+        if action in ("撤销", "删", "不要了"):
+            if len(parts) < 2:
+                yield event.plain_result("用法：/拟人 自我 撤销 <编号>")
+                return
+            yield event.plain_result(_clip_text(core.self_retire(parts[1])))
+            return
+        yield event.plain_result(
+            "不认识这个动作。用法：/拟人 自我；/拟人 自我 修正 <编号> <新说法>；"
+            "/拟人 自我 撤销 <编号>"
+        )
+
+    @humanoid_group.command("目标")
+    @_persona_core_required
+    async def cmd_goals(self, event: AstrMessageEvent, argument: str = ""):
+        """用法：/拟人 目标；/拟人 目标 改 <编号> <0-100>；/拟人 目标 停 <编号>；/拟人 目标 续 <编号>"""
+        if not self._is_admin(event):
+            yield event.plain_result(NO_PERMISSION)
+            return
+        argument = _arg_after(
+            str(getattr(event, "message_str", "") or ""), "拟人 目标", "拟人目标"
+        )
+        parts = argument.replace("：", " ").split(None, 2)
+        action = parts[0] if parts else ""
+        core = await self._core_for_event(event)
+        if not action:
+            yield event.plain_result(_clip_text(core.goals_panel()))
+            return
+        if action in ("改", "进度"):
+            if len(parts) < 3:
+                yield event.plain_result("用法：/拟人 目标 改 <编号> <0-100>")
+                return
+            try:
+                value = float(parts[2].replace("%", "").strip())
+            except (TypeError, ValueError):
+                yield event.plain_result("进度要写数字（0-100），例：/拟人 目标 改 ab12cd 40")
+                return
+            value = max(0.0, min(100.0, value))
+            yield event.plain_result(_clip_text(core.goal_update(parts[1], progress=value)))
+            return
+        if action in ("停", "暂停"):
+            if len(parts) < 2:
+                yield event.plain_result("用法：/拟人 目标 停 <编号>")
+                return
+            yield event.plain_result(
+                _clip_text(core.goal_update(parts[1], status="paused"))
+            )
+            return
+        if action in ("续", "恢复"):
+            if len(parts) < 2:
+                yield event.plain_result("用法：/拟人 目标 续 <编号>")
+                return
+            yield event.plain_result(
+                _clip_text(core.goal_update(parts[1], status="active"))
+            )
+            return
+        yield event.plain_result(
+            "不认识这个动作。用法：/拟人 目标；/拟人 目标 改 <编号> <0-100>；"
+            "/拟人 目标 停 <编号>；/拟人 目标 续 <编号>"
+        )
+
+    @humanoid_group.command("经历")
+    @_persona_core_required
+    async def cmd_experience(self, event: AstrMessageEvent, argument: str = ""):
+        """用法：/拟人 经历（最近她记着的事，可写条数）；/拟人 经历 30"""
+        if not self._is_admin(event):
+            yield event.plain_result(NO_PERMISSION)
+            return
+        argument = _arg_after(
+            str(getattr(event, "message_str", "") or ""), "拟人 经历", "拟人经历"
+        )
+        limit = 14
+        if argument:
+            try:
+                limit = max(3, min(60, int(argument.split()[0])))
+            except (TypeError, ValueError, IndexError):
+                limit = 14
+        core = await self._core_for_event(event)
+        yield event.plain_result(_clip_text(core.experience_panel(limit=limit)))
+
+    @humanoid_group.command("决策")
+    @_persona_core_required
+    async def cmd_decisions(self, event: AstrMessageEvent, argument: str = ""):
+        """用法：/拟人 决策（她做过的选择、当时的理由与后来的实情）"""
+        if not self._is_admin(event):
+            yield event.plain_result(NO_PERMISSION)
+            return
+        argument = _arg_after(
+            str(getattr(event, "message_str", "") or ""), "拟人 决策", "拟人决策"
+        )
+        limit = 10
+        if argument:
+            try:
+                limit = max(3, min(40, int(argument.split()[0])))
+            except (TypeError, ValueError, IndexError):
+                limit = 10
+        core = await self._core_for_event(event)
+        yield event.plain_result(_clip_text(core.decisions_panel(limit=limit)))
+
     @filter.command("时间")
     @_persona_core_required
     async def cmd_time(self, event: AstrMessageEvent, city: str = ""):
@@ -3357,10 +3487,19 @@ class HumanoidCore(Star):
             except Exception as exc:
                 logger.debug(f"{LOG_PREFIX} 主动动机注入失败，本轮跳过: {exc}")
                 psyche_urge = ""
+            # v3.1.66：她自己的底子。只放**稳定**认知与目标各一行，
+            # 候选条目留在 /拟人 自我 面板里——没攒够证据的自我描述进上下文，
+            # 等于让模型替她定人格，正是这次要避免的反方向。
+            self_note = ""
+            try:
+                self_note = core.self_model_block(user_id, text=said)
+            except Exception as exc:
+                logger.debug(f"{LOG_PREFIX} 自我认知注入失败，本轮跳过: {exc}")
+                self_note = ""
             blocks = [
                 block
                 for block in (state_note, injection, closing_note, evidence_note,
-                              psyche_note, psyche_urge)
+                              psyche_note, psyche_urge, self_note)
                 if block
             ]
             if blocks:
@@ -3474,6 +3613,16 @@ class HumanoidCore(Star):
                 )
             except Exception as exc:
                 logger.debug(f"{LOG_PREFIX} 心理生成派发失败: {exc}")
+            # 个人主体层（v3.1.66）：这一来回记成一条「真的发生过」的经历，
+            # 并按节流派一次自我反思（节流在 writer 里判，绝大多数轮次不调模型）。
+            try:
+                core.self_note_turn(
+                    user_id,
+                    user_text=str(getattr(event, "message_str", "") or ""),
+                    her_reply=text,
+                )
+            except Exception as exc:
+                logger.debug(f"{LOG_PREFIX} 自我反思派发失败: {exc}")
         except Exception as e:
             logger.debug(f"{LOG_PREFIX} 记录她的发言失败: {e}")
 

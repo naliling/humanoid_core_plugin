@@ -11,6 +11,10 @@ from typing import Any, Mapping, Optional
 from .state import seed_cycle_day
 from . import psyche as _psyche
 from . import __version__
+from . import decision as _decision
+from . import experience as _experience
+from . import goals as _goals
+from . import self_model as _self_model
 from . import body_voice as _body_voice
 from . import life_log
 from . import ccb as _ccb
@@ -313,18 +317,18 @@ class HumanoidCoreInstance:
         # 叙事心理层（psyche）：增强，不替换。写在 state.json 旁边，
         # 各角色各一份心理库；生成器复用日程的模型链/保留额度。
         # 整块 fail-open：心理层坏了不影响身体、日程、情绪与回复。
+        def _psyche_persona_sync():
+            # 用缓存快照，不能在后台生成里 await；persona_source 还没起来就空串。
+            src = getattr(self, "persona_source", None)
+            if src is None:
+                return ""
+            snap = src.cached_persona(self.role_id)
+            return str(getattr(snap, "prompt", "") or "")
+
         try:
             psy_dir = self._state_store.path.parent
             self.psyche_store = _psyche.PsycheStore(psy_dir, self.role_id,
                                                     config_provider=config_provider)
-            def _psyche_persona_sync():
-                # 用缓存快照，不能在后台生成里 await；persona_source 还没起来就空串。
-                src = getattr(self, "persona_source", None)
-                if src is None:
-                    return ""
-                snap = src.cached_persona(self.role_id)
-                return str(getattr(snap, "prompt", "") or "")
-
             self.psyche_writer = _psyche.PsycheWriter(
                 self.psyche_store,
                 self.gateway,
@@ -337,6 +341,49 @@ class HumanoidCoreInstance:
             self.psyche_store = None
             self.psyche_writer = None
             logger.warning(f"{LOG_PREFIX} 心理层初始化失败，本角色不带叙事心理: {exc}")
+
+        # ── 个人主体层（v3.1.66）：她自己是谁 / 想做什么 / 经历过什么 ──
+        # 与 psyche 分开的原因（用户 2026-12-04 指定）：psyche 是**用户级**的心里账
+        # （她跟这个人之间），主体层是**角色级**的（换谁跟她聊她都是她）。
+        # 存储也分开：SelfModel/Goals 落在 roles[role]["self"]，经历独立 jsonl。
+        # 整块 fail-open：主体层坏了不影响身体、日程、情绪与回复。
+        self.self_store = None
+        self.goals_store = None
+        self.experience_store = None
+        self.decision_store = None
+        self.self_writer = None
+        try:
+            self_dir = self._state_store.path.parent
+            self.self_store = _self_model.SelfStore(
+                self._scope, self.role_id,
+                config_provider=config_provider, logger=logger,
+            )
+            self.goals_store = _goals.GoalsStore(
+                self._scope, self.role_id,
+                config_provider=config_provider, logger=logger,
+            )
+            self.experience_store = _experience.ExperienceStore(
+                self_dir, self.role_id,
+                config_provider=config_provider, logger=logger,
+                time_source=self.now_epoch,
+            )
+            self.decision_store = _decision.DecisionStore(
+                self._scope, self.role_id,
+                config_provider=config_provider, logger=logger,
+            )
+            self.self_writer = _self_model.SelfWriter(
+                self.self_store,
+                gateway=self.gateway,
+                config=config_provider,
+                persona_provider=_psyche_persona_sync,
+                experience_provider=self._reflect_experience_cards,
+                goals_provider=self._reflect_goal_cards,
+                decision_sink=self._decision_sink,
+                logger=logger,
+                time_source=self.now_epoch,
+            )
+        except Exception as exc:
+            logger.warning(f"{LOG_PREFIX} 个人主体层初始化失败，本角色不带自我认知: {exc}")
 
         self._rebase_after_move()
 
@@ -1535,6 +1582,401 @@ class HumanoidCoreInstance:
             return "\n".join(lines)
         except Exception as exc:
             return f"心理面板读取失败：{exc}"
+
+    # -------------------- 个人主体层（自我认知 / 目标 / 经历）--------------------
+    # 为什么面板与注入都从这里出：SelfModel 是角色级的（换谁跟她聊她都是她），
+    # 所以注入只挑「稳定」条目、按相关性挑一条；候选只进 /拟人 自我 面板。
+
+    def _self_model_on(self) -> bool:
+        try:
+            return bool(getattr(self.config, "self_model_enabled", True))
+        except Exception:
+            return True
+
+    def _reflect_experience_cards(self, *, limit: int = 8, kinds=None) -> list:
+        """给 SelfWriter 的近期经历（只给真的发生过的几类，防把生成当真实）。"""
+        store = getattr(self, "experience_store", None)
+        if store is None:
+            return []
+        try:
+            rows = store.read(limit=limit, kinds=kinds, include_private=True)
+        except Exception:
+            return []
+        out = []
+        for row in rows or []:
+            if not isinstance(row, dict):
+                continue
+            out.append(
+                {
+                    "id": str(row.get("id", "") or ""),
+                    "kind": str(row.get("kind", "") or ""),
+                    "what": str(row.get("what", "") or ""),
+                    "when_text": str(row.get("when_text", "") or ""),
+                }
+            )
+        return out
+
+    def _reflect_goal_cards(self) -> list:
+        store = getattr(self, "goals_store", None)
+        if store is None:
+            return []
+        try:
+            book = store.book()
+            goals = book.open_goals()[:8]
+        except Exception:
+            return []
+        return [
+            {
+                "title": g.title,
+                "status": g.status,
+                "progress": round(float(g.progress), 2),
+                "next_step": g.next_step,
+                "obstacles": list(g.obstacles)[:3],
+            }
+            for g in goals
+        ]
+
+    def _decision_sink(self, *, kind: str, context: str, chosen: str, options=None,
+                       reason: str = "", expected: str = "", now=None) -> bool:
+        """SelfWriter 反思产出的决策落成条目（只收会改变走向的那几类）。"""
+        store = getattr(self, "decision_store", None)
+        if store is None:
+            return False
+        picked = list(options) if isinstance(options, (list, tuple)) else []
+        item = store.add(
+            kind, context, chosen,
+            options=picked, reason=reason, expected=expected, now=now,
+        )
+        return item is not None
+
+    def decisions_panel(self, *, limit: int = 10) -> str:
+        """`/拟人 决策`：她做过的选择、当时的理由与后来的实情。"""
+        store = getattr(self, "decision_store", None)
+        if store is None:
+            return "个人主体层未启用。"
+        try:
+            lines = store.panel_lines(limit=limit)
+            if not lines:
+                return (
+                    "她还没有自己做过需要记账的选择——这类记录只从"
+                    "「改计划 / 开始或放下目标 / 主动联系 / 独处·出门·休息」长出来。"
+                )
+            return "\n".join(lines)
+        except Exception as exc:
+            return f"决策面板读取失败：{exc}"
+
+    def self_consent(
+        self,
+        user_id: str,
+        *,
+        affection: Optional[float] = None,
+        base_affection: Optional[float] = None,
+        libido: Optional[float] = None,
+        base_libido: Optional[float] = None,
+        arousal: Optional[float] = None,
+    ):
+        """她这一侧对当前这个人的意愿/边界/余韵（None = 没启用，调用方走旧门槛）。"""
+        store = getattr(self, "self_store", None)
+        if store is None:
+            return None
+
+        def _num(value, default):
+            try:
+                out = float(value)
+            except (TypeError, ValueError):
+                return default
+            if out != out:  # NaN
+                return default
+            return out
+
+        try:
+            if not bool(getattr(self.config, "ccb_use_self_model", True)):
+                return None
+            prof = {}
+            try:
+                prof = self.scope.peek_user(user_id, "mood", {}) or {}
+            except Exception:
+                prof = {}
+            aff = _num(affection, _num(prof.get("affection"), 46.0))
+            lib = _num(libido, _num(prof.get("libido"), 34.0))
+            base_lib = _num(base_libido, _num(prof.get("base_libido"), lib))
+            ar = 50.0 if arousal is None else _num(arousal, 50.0)
+            floor = _num(getattr(self.config, "ccb_self_model_floor", 0.30), 0.30)
+            model = store.model()
+            return model.private_life.allows(
+                str(user_id or ""),
+                libido=lib,
+                base_libido=base_lib,
+                arousal=ar,
+                affection=aff,
+                floor=floor,
+                now=self.now_epoch(),
+            )
+        except Exception as exc:
+            self._log.debug(f"{LOG_PREFIX} 她那一侧的判断取不到，本轮走旧门槛: {exc}")
+            return None
+
+    def self_model_block(self, user_id: str, *, text: str = "") -> str:
+        """本轮递给模型的「她自己的底子」（稳定认知 1 行 + 目标 1 行，带冷却）。
+
+        候选条目**不进这里**：没经过证据的自我描述进上下文，等于让模型替她定人格。
+        """
+        store = getattr(self, "self_store", None)
+        if store is None or not self._self_model_on():
+            return ""
+        try:
+            max_self = int(getattr(self.config, "self_inject_self_lines", 1) or 0)
+            max_goal = int(getattr(self.config, "self_inject_goal_lines", 1) or 0)
+            if max_self <= 0 and max_goal <= 0:
+                return ""
+            model = store.model()
+            goals = None
+            gstore = getattr(self, "goals_store", None)
+            if gstore is not None and max_goal > 0:
+                try:
+                    goals = gstore.book()
+                except Exception:
+                    goals = None
+            block = _self_model.render_block(
+                model,
+                goals=goals,
+                text=text,
+                max_self=max(0, max_self),
+                max_goal=max(0, max_goal),
+                now=self.now_epoch(),
+            )
+            if block:
+                # 冷却时间戳要落盘，否则重启后同一句会立刻再说一遍。
+                store.save(model)
+            return block
+        except Exception as exc:
+            self._log.debug(f"{LOG_PREFIX} 自我认知注入失败，本轮跳过: {exc}")
+            return ""
+
+    def self_panel(self) -> str:
+        """`/拟人 自我`：她对自己的认知（稳定 / 候选 / 矛盾）+ 私生活那一层。"""
+        store = getattr(self, "self_store", None)
+        if store is None:
+            return "个人主体层未启用（配置里 self_model_enabled 关着，或初始化失败）。"
+        try:
+            now = self.now_epoch()
+            model = store.model()
+            lines = [f"〔她的自我档案 · {self.char_name() or self.role_id}〕"]
+            stable = model.stable()
+            cands = model.candidates()
+            disputed = model.disputed()
+            if not (stable or cands or disputed):
+                lines.append("还没有形成任何对自己的认知——多聊几天，她才会慢慢知道自己是什么样的人。")
+            if stable:
+                lines.append("她认下的（会作为背景进入上下文，不是台词）：")
+                for e in stable[:12]:
+                    lines.append(
+                        "- " + e.id[:6] + " [" + e.kind + "] " + e.statement
+                        + "（证据 " + str(len(e.evidence)) + " 条，置信 "
+                        + "{:.2f}".format(float(e.confidence)) + "）"
+                    )
+            if cands:
+                lines.append("还在观望的候选（只在这里，不进上下文）：")
+                for e in cands[:12]:
+                    lines.append(
+                        "- " + e.id[:6] + " [" + e.kind + "] " + e.statement
+                        + "（证据 " + str(len(e.evidence)) + " 条，置信 "
+                        + "{:.2f}".format(float(e.confidence)) + "）"
+                    )
+            if disputed:
+                lines.append("她自己也拿不准的（有反证，暂时不作数）：")
+                for e in disputed[:8]:
+                    lines.append("- " + e.id[:6] + " [" + e.kind + "] " + e.statement)
+            lines.extend(model.private_life.panel_lines(now=now))
+            lines.append("改一条：/拟人 修正 <编号> <新的说法>；不要了：/拟人 撤销 <编号>")
+            return "\n".join(lines)
+        except Exception as exc:
+            return f"自我档案读取失败：{exc}"
+
+    def goals_panel(self) -> str:
+        """`/拟人 目标`：她想做的事（进行中 / 挂起 / 已收尾），以及改与停的入口。"""
+        store = getattr(self, "goals_store", None)
+        if store is None:
+            return "个人主体层未启用。"
+        try:
+            book = store.book()
+            lines = [f"〔她想做的事 · {self.char_name() or self.role_id}〕"]
+            active = book.active()
+            paused = book.paused()
+            if not active and not paused:
+                lines.append("她还没有自己的目标——它不会凭空出现，等聊天里聊出真的想做的事。")
+            for g in active:
+                lines.append(
+                    "- " + g.id[:6] + " " + g.title
+                    + "（进度 " + str(int(float(g.progress) * 100)) + "%）"
+                )
+                if g.cause:
+                    lines.append("  起因：" + str(g.cause))
+                if g.obstacles:
+                    lines.append("  卡在：" + "、".join(str(x) for x in g.obstacles[:3]))
+                if g.next_step:
+                    lines.append("  下一步：" + str(g.next_step))
+            if paused:
+                lines.append("挂起的：")
+                for g in paused:
+                    lines.append("- " + g.id[:6] + " " + g.title + "（暂停中）")
+            done = [g for g in book.goals.values() if g.status in ("done", "abandoned")]
+            if done:
+                lines.append("已经收尾的：" + str(len(done)) + " 个（记录留着，不删）")
+            lines.append("改进度：/拟人 目标改 <编号> <0-100>；暂停：/拟人 目标停 <编号>；恢复：/拟人 目标续 <编号>")
+            return "\n".join(lines)
+        except Exception as exc:
+            return f"目标面板读取失败：{exc}"
+
+    def experience_panel(self, *, limit: int = 14, who: str = "") -> str:
+        """`/拟人 经历`：她记着真发生过的事（区分真的发生 / 只是打算 / 生成设定）。"""
+        store = getattr(self, "experience_store", None)
+        if store is None:
+            return "个人主体层未启用。"
+        try:
+            lines = [f"〔她记着的事 · {self.char_name() or self.role_id}〕"]
+            rows = store.panel_lines(limit=limit, who=who or None)
+            if not rows:
+                lines.append("还是空白——经历只从真的聊天里长出来，日程和生成内容不会被当成经历过。")
+            else:
+                lines.extend(rows)
+            lines.append("（写着「只是打算 / 生成设定」的，不会被当成真的发生过）")
+            return "\n".join(lines)
+        except Exception as exc:
+            return f"经历面板读取失败：{exc}"
+
+    def _find_self_entry(self, prefix: str):
+        store = getattr(self, "self_store", None)
+        if store is None:
+            return None, None
+        key = str(prefix or "").strip().lower()
+        if not key:
+            return None, None
+        model = store.model()
+        for entry in model.entries.values():
+            if str(entry.id).lower().startswith(key):
+                return model, entry
+        return model, None
+
+    def self_correct(self, prefix: str, statement: str) -> str:
+        """人工修正一条自我认知（改完回到候选，重新攒证据）。"""
+        store = getattr(self, "self_store", None)
+        if store is None:
+            return "个人主体层未启用。"
+        model, entry = self._find_self_entry(prefix)
+        if entry is None:
+            return "没找到编号 " + str(prefix) + " 的那条——/拟人 自我 里能看到编号。"
+        try:
+            model.correct(entry.id, str(statement or ""))
+            store.save()
+            return "已改成：" + str(statement) + "（回到候选，等新的证据再算数）"
+        except Exception as exc:
+            return f"修正失败：{exc}"
+
+    def self_retire(self, prefix: str) -> str:
+        """人工撤销一条自我认知（不再注入、不再算数，记录保留）。"""
+        store = getattr(self, "self_store", None)
+        if store is None:
+            return "个人主体层未启用。"
+        model, entry = self._find_self_entry(prefix)
+        if entry is None:
+            return "没找到编号 " + str(prefix) + " 的那条。"
+        try:
+            model.retire(entry.id)
+            store.save()
+            return "已撤销：" + entry.statement
+        except Exception as exc:
+            return f"撤销失败：{exc}"
+
+    def goal_update(self, prefix: str, *, progress=None, status: str = "") -> str:
+        """人工改目标：进度 / 暂停 / 恢复。变更都留历史。"""
+        store = getattr(self, "goals_store", None)
+        if store is None:
+            return "个人主体层未启用。"
+        try:
+            book = store.book()
+            key = str(prefix or "").strip().lower()
+            goal = None
+            for item in book.goals.values():
+                if str(item.id).lower().startswith(key):
+                    goal = item
+                    break
+            if goal is None:
+                return "没找到编号 " + str(prefix) + " 的目标。"
+            if progress is not None:
+                book.update(goal.id, progress=float(progress) / 100.0)
+                store.save(book)
+                return "「" + goal.title + "」进度改成 " + str(int(float(progress))) + "%"
+            if status:
+                book.set_status(goal.id, status, note="人工调整")
+                store.save()
+                return "「" + goal.title + "」已改成 " + str(status)
+            return "没说改什么。"
+        except Exception as exc:
+            return f"目标修改失败：{exc}"
+
+    def self_note_turn(self, user_id: str, *, user_text: str, her_reply: str) -> None:
+        """一轮聊完之后：记一条经历（真的发生过），并按节流派一次反思。
+
+        经历只在这一轮有实质内容时才写：每句「嗯」「哈哈」都进流水的话，
+        反思读到的就是一堆噪声，认知反而更不准。
+        """
+        if not self._self_model_on():
+            return
+        store = getattr(self, "experience_store", None)
+        if store is not None:
+            try:
+                said = (user_text or "").strip()
+                reply = (her_reply or "").strip()
+                if len(said) >= 12 or len(reply) >= 40:
+                    store.add(
+                        _experience.KIND_ACTUAL,
+                        "他：" + said[:60] + "／她：" + reply[:80],
+                        who=str(user_id or ""),
+                        source=_experience.SRC_CHAT,
+                        private=True,
+                    )
+            except Exception as exc:
+                self._log.debug(f"{LOG_PREFIX} 经历记录失败，本轮跳过: {exc}")
+        writer = getattr(self, "self_writer", None)
+        if writer is None:
+            return
+        try:
+            now = self.now_epoch()
+            if getattr(self, "_self_reflect_pending", False):
+                return
+            if not writer.should_run(now):
+                return
+            self._self_reflect_pending = True
+            task = self._spawn_background(
+                self._self_reflect_once(
+                    user_id=user_id, her_lines=(her_reply or "")[:400], now=now
+                ),
+                "self-reflect",
+            )
+            if task is None:
+                self._self_reflect_pending = False
+        except Exception as exc:
+            self._self_reflect_pending = False
+            self._log.debug(f"{LOG_PREFIX} 自我反思派发失败，本轮跳过: {exc}")
+
+    async def _self_reflect_once(self, *, user_id: str, her_lines: str, now: float) -> None:
+        try:
+            writer = getattr(self, "self_writer", None)
+            if writer is None:
+                return
+            ok = await writer.reflect(user_id=user_id, her_lines=her_lines, now=now)
+            if ok:
+                note_reason("self_reflect_ok", str(getattr(writer, "last_result", "") or ""))
+            else:
+                note_reason(
+                    "self_reflect_skipped",
+                    str(getattr(writer, "last_error", "") or "无新结论"),
+                )
+        except Exception as exc:
+            self._log.debug(f"{LOG_PREFIX} 自我反思失败，本轮跳过: {exc}")
+        finally:
+            self._self_reflect_pending = False
 
     @staticmethod
     def _growth_hint(affection: float, energy: float = 50.0) -> str:

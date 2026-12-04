@@ -717,6 +717,21 @@ class EmotionLayer:
                 arousal = float(self._core.soma.snapshot().get("arousal", 50.0) or 50.0)
             except Exception:
                 arousal = 50.0
+        # v3.1.66：她这一侧（SelfModel.private_life）——这会儿想不想、想被靠近还是
+        # 想独处、边界、余韵、对当前这个人的亲密权限。CCB 不再拿「好感 50 / 欲望 38」
+        # 替她决定能不能想；这里只把她的结论取来交给状态机。
+        self_consent = None
+        try:
+            self_consent = self._core.self_consent(
+                user_id,
+                affection=affection,
+                base_affection=base_affection,
+                libido=libido,
+                base_libido=base_libido,
+                arousal=arousal,
+            )
+        except Exception:
+            self_consent = None
         # 关系到哪一步：走 state_snapshot 的唯一一份（好感 + 相处时长）。
         # 原来这里只传好感，于是聊过几百轮的人在注入里是「熟到可以直说」、
         # 在这里还算成「还在熟悉」——同一轮两套阶段（审核 状态与人设 1）。
@@ -736,6 +751,8 @@ class EmotionLayer:
             affection=affection,
             affection_min=affection_min,
             use_arousal=use_arousal,
+            consent=self_consent,
+            floor=float(getattr(_cfg, "ccb_self_model_floor", 0.30) or 0.30),
         )
 
         # ── 进门判断────────────────────────────────────
@@ -805,6 +822,7 @@ class EmotionLayer:
             now=float(moment),
             turns_today=float(user_state.get("ccb_turns", 0.0) or 0.0),
             index=idx,
+            consent=self_consent,
         )
         consent = _ccb.consent_state(user_state)
         if consent == _ccb.CONSENT_CANDIDATE and not _ccb._recent_stamp(user_state.get("ccb_candidate_at"), moment, _ccb.CCB_CONSENT_TIMEOUT_SECONDS):
@@ -830,7 +848,12 @@ class EmotionLayer:
             # 冷却期内 / 当日已达上限 / 群里 / 精力见底 都是**暂时的**——原来一律
             # reset_state() 会把 ccb_last_at / ccb_turns / ccb_done_count 一起清掉：
             # 冷却随之失效（下一轮又能触发），一辈子的次数也归零。
-            if float(user_state.get("ccb_stage", 0.0) or 0.0) > 0 and _ccb.scene_lapsed(
+            # v3.1.66：她自己说「没那个心思」就是结束——不再等数值门槛掉下去。
+            # 数值门槛只在没接主体层（ccb_use_self_model 关掉）时才是判据。
+            her_declined = self_consent is not None and not bool(
+                getattr(self_consent, "allowed", False)
+            )
+            if float(user_state.get("ccb_stage", 0.0) or 0.0) > 0 and (her_declined or _ccb.scene_lapsed(
                 is_group=is_group,
                 persona_prompt=persona_prompt,
                 affection=affection,
@@ -843,7 +866,7 @@ class EmotionLayer:
                 affection_rise=affection_rise,
                 affection_deep=affection_deep,
                 coerced=coerced,
-            ):
+            )):
                 _ccb.reset_scene(user_state)
                 _ccb.clear_consent(user_state)
             return None

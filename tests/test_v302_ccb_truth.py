@@ -198,21 +198,24 @@ class ClaimImpliesTheSceneWouldOpen(unittest.TestCase):
 class PresenceLineWiring(unittest.TestCase):
     """真链路：`build_injection` 取到的是档案里的好感 / 精力，不是写死的默认值。"""
 
-    def test_the_injected_line_carries_the_affection_gate(self):
+    def test_the_injected_line_carries_her_own_permission_level(self):
+        """v3.1.66：注入那句改成她自己的结论（对这个人还没到那一步），不再说门槛。"""
         core = _core()
         _mood(core, affection=35.0, base_affection=35.0,
               libido=41.0, base_libido=34.0)
         text = core.build_injection("u1")
-        self.assertIn("关系还没到那一步", text)
+        self.assertIn("还没到那一步", text)
         self.assertNotRegex(text, r"\d+/\d+")
         self.assertNotIn(CLAIM, text)
 
-    def test_with_deep_affection_it_still_says_she_is_at_the_line(self):
+    def test_with_deep_affection_it_reads_her_own_side(self):
+        """v3.1.66：「已经到了会忍不住」这种门槛宣判退休；改写她自己的意愿与权限。"""
         core = _core()
         _mood(core)
         text = core.build_injection("u1")
         self.assertIn("我此刻的欲望：比平常想要", text)
-        self.assertIn(CLAIM, text)
+        self.assertIn("我自己那侧：意愿", text)
+        self.assertNotIn(CLAIM, text)
 
 
 if __name__ == "__main__":  # pragma: no cover

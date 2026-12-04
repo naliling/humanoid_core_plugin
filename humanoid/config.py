@@ -325,6 +325,25 @@ class HumanoidConfig:
     psyche_inject_max_lines: int = 2           # 一次最多注入几句心理话
     psyche_min_interval_seconds: float = 180.0  # 后台写心理记录的节流
     psyche_daily_cap: int = 40                 # 每天最多写几条心理记录
+
+    # ── 个人主体层（v3.1.66）：她自己是谁 / 想做什么 / 经历过什么 ──
+    # 为什么这些不是 psyche 的字段：psyche 是**用户级**的心里账（她跟这个人之间），
+    # 主体层是**角色级**的（换谁跟她聊，她还是她）。两者存储位置都不同。
+    self_model_enabled: bool = True
+    # 注入剂量：每条消息最多 1 行自我认知 + 1 行目标（用户 2026-12-04 明确指定）。
+    # 0 = 这一类不注入（面板照常可看），不是「关掉整个主体层」。
+    self_inject_self_lines: int = 1
+    self_inject_goal_lines: int = 1
+    # 反思节奏：默认 30 分钟一次、每天最多 6 次。比 psyche（180 秒 / 40 次）慢得多，
+    # 因为「她是个什么样的人」本来就该慢慢变；一天聊天不该改写人格（验收 5）。
+    self_reflect_interval_seconds: float = 1800.0
+    self_reflect_daily_cap: int = 6
+    # 候选 → 稳定的门槛：≥3 条独立证据、跨 ≥3 天。低于门槛的只留在面板里。
+    self_promote_min_evidence: int = 3
+    self_promote_min_days: float = 3.0
+    goals_max_active: int = 5
+    experience_max_lines: int = 4000
+    decisions_max_items: int = 120
     # 注入的 Token 硬预算：超了按显著度从低到高丢句，必需品（时间/称呼/场景）永不丢。
     inject_token_budget: int = 3500
     environment_mode: str = "both"
@@ -379,6 +398,12 @@ class HumanoidConfig:
     # 每轮都把「她欲望在什么位置 / 在不在亲密场景里 / 余韵还剩多久」写进上下文。
     # 关掉就回到旧版：只有真的触发时才有那一句（模型看不到"有点想但还没到"）。
     ccb_presence: bool = True
+    # v3.1.66：CCB 的准入由她自己那一侧（SelfModel.private_life）接管。
+    # 关掉 = 回到 3.1.65 的固定数值门槛（好感 50 / 欲望 38 那种），行为与旧版一致。
+    ccb_use_self_model: bool = True
+    # 她的意愿下限：readiness 低于这个数就是「这会儿没那个心思」。
+    # 这是她自己那侧的尺度，不是好感门——同一个好感，她今天想不想由今天的状态决定。
+    ccb_self_model_floor: float = 0.30
     # 面板手动指定物种/身体结构（如「小马宝莉」「半人马+触手」）。
     # 空 = 自动按人设识别；人设没写清楚时才需要填。
     ccb_species: str = ""
@@ -689,6 +714,16 @@ class HumanoidConfig:
             psyche_inject_max_lines=i("psyche_inject_max_lines", 1, 10),
             psyche_min_interval_seconds=f("psyche_min_interval_seconds", 0.0, 86400.0),
             psyche_daily_cap=i("psyche_daily_cap", 0, 1000),
+            self_model_enabled=b("self_model_enabled"),
+            self_inject_self_lines=i("self_inject_self_lines", 0, 3),
+            self_inject_goal_lines=i("self_inject_goal_lines", 0, 3),
+            self_reflect_interval_seconds=f("self_reflect_interval_seconds", 60.0, 86400.0),
+            self_reflect_daily_cap=i("self_reflect_daily_cap", 0, 100),
+            self_promote_min_evidence=i("self_promote_min_evidence", 1, 10),
+            self_promote_min_days=f("self_promote_min_days", 0.0, 90.0),
+            goals_max_active=i("goals_max_active", 1, 20),
+            experience_max_lines=i("experience_max_lines", 100, 200000),
+            decisions_max_items=i("decisions_max_items", 20, 500),
             # 这一项曾经是 113 个字段里唯一不走 i()/f() 的（直接 int(src.get(...))），
             # 面板里填个 'abc' 或 '3000.0' 就会抛 ValueError 一路冒到 initialize()，
             # 插件加载失败，而坏值还躺在配置文件里 —— 每次重启再崩一次。
@@ -721,6 +756,8 @@ class HumanoidConfig:
             ccb_partner_length_cm=f("ccb_partner_length_cm", 0.0, 30.0),
             ccb_scene_detail=b("ccb_scene_detail"),
             ccb_presence=b("ccb_presence"),
+            ccb_use_self_model=b("ccb_use_self_model"),
+            ccb_self_model_floor=f("ccb_self_model_floor", 0.0, 1.0),
             ccb_species=s_opt("ccb_species"),
             ccb_body=s_opt("ccb_body"),
             ccb_lead=c("ccb_lead", CCB_LEAD_MODES),

@@ -4,7 +4,7 @@
 > 不是一句人设，是一整天的生活。
 > 插件负责她的身体、日程、情绪和关系背景；怎么说话，仍然由大模型按人设自己决定。
 
-![version](https://img.shields.io/badge/version-v3.1.65-2563eb?style=flat-square)
+![version](https://img.shields.io/badge/version-v3.1.66-2563eb?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-QQ%20%7C%20AstrBot-2ea44f?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat-square)
 ![license](https://img.shields.io/badge/license-%E7%A7%81%E7%94%A8-blue?style=flat-square)
@@ -142,6 +142,10 @@ AstrBot 里的角色人设要先写好——日程语气与生活特质都从这
 | `/拟人 角色` | 列出规范人格实例；BOT 别名不重复显示，带 QQ 号只看匹配的人格实例 |
 | `/拟人 旧桶` | 只读盘点遗留 BOT 桶及冲突；不会自动删除，需人工核对 |
 | `/拟人 重载` | 重新读配置文件，不用重启插件 |
+| `/拟人 自我` | 她的自我档案：稳定认知进上下文，候选只在这里看；带「修正」「撤销」 |
+| `/拟人 目标` | 她想做的事：进度、卡在哪、下一步；带「目标改」「目标停」「目标续」 |
+| `/拟人 经历` | 她记着的事，区分真发生 / 只是打算 / 生成设定 |
+| `/拟人 决策` | 她做过的选择、当时的理由、后来对得上没有 |
 
 **管理员 · 动数据**
 
@@ -163,7 +167,7 @@ AstrBot 里的角色人设要先写好——日程语气与生活特质都从这
 
 ### 关键配置项
 
-面板上共 150 项（多数带【进阶】标记），这里列真正需要动的：
+面板上共 162 项（多数带【进阶】标记），这里列真正需要动的：
 
 | 项 | 默认 | 什么时候调 |
 | --- | --- | --- |

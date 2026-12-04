@@ -1040,6 +1040,8 @@ def initiative(
     affection: float = 0.0,
     affection_min: float = CCB_AFFECTION_MIN,
     use_arousal: bool = True,
+    consent: Any = None,
+    floor: float = 0.30,
 ) -> float:
     """她自己有多想（0~1）。**纯函数，不写状态**——它每轮都要算。
 
@@ -1082,6 +1084,16 @@ def initiative(
     except (TypeError, ValueError):
         stage_part = 0.0
     raw = 0.45 * lib_part + 0.25 * arousal_part + 0.15 * calm_part + 0.15 * stage_part
+    # v3.1.66：她自己那侧的判断优先。传了 consent（SelfModel.private_life.allows()
+    # 的结果）就不再拿好感门槛压她——「对这个人够不够近」已经算进 readiness 里了，
+    # 再压一次等于同一个意思扣两遍，而且会把她想不想的决定权又交回固定数值。
+    if consent is not None:
+        readiness = _clamp01(getattr(consent, "readiness", 0.0) or 0.0)
+        gate = _clamp01(readiness / max(0.05, _clamp01(floor) or 0.30))
+        if not bool(getattr(consent, "allowed", False)):
+            # 她这会儿不想：不是完全归零（人还是会心动），但主动度明显低。
+            gate *= 0.25
+        return _clamp01(raw * (0.35 + 0.65 * gate))
     # 好感没到门槛时整体压低：数值上"想"，但她不会对还不够近的人主动。
     try:
         aff = float(affection)
@@ -1833,6 +1845,7 @@ def evaluate(
     in_scene: bool = False,
     scene_score: float = -1.0,
     intimacy_hint: bool = True,
+    consent: Any = None,
 ) -> Optional[Tuple[float, str, int]]:
     """条件全中就返回 `(显著度, 内心话, 阶段)`；任何一条不满足都返回 None。
 
@@ -1856,8 +1869,19 @@ def evaluate(
     # 让每个调用方自己算：`_qualifies` 与下面的档位（`_band_for` / `bands`）必须用
     # 同一个数，否则会出现「门槛过了、档位却找不到」→ 静默 return None 的老毛病。
     eff_min = reachable_libido_min(libido_min, base_libido)
+    # v3.1.66：进不进这一场，改由她自己的私生活那一侧回答（用户 2026-12-04 指定）：
+    # 「好感 50 / 欲望 38 / 差 8 点」不再是她「能不能想」的准入。传了 consent 时
+    # 数值门槛整个跳过——但仍然保留安全闸、明确拒绝、强迫（coerced）、精力、
+    # 冷却、场景状态、每天封顶，这些是安全与同意，不是替她做决定。
+    if consent is not None:
+        if not bool(getattr(consent, "allowed", False)):
+            note_reason(
+                "ccb_self_declined",
+                str(getattr(consent, "reason", "") or "她自己那侧没心思"),
+            )
+            return None
     # E4/E6：刚被强迫过（无视拒绝/胁迫）→ 不进入，谈不上「享受」
-    if not _qualifies(
+    elif not _qualifies(
         coerced=coerced,
         is_group=is_group,
         persona_prompt=persona_prompt,
@@ -1874,6 +1898,11 @@ def evaluate(
         # 原因码（v3.1.4）：数值门槛没过是**最常见的**静默不触发，不记就查不出
         # 「好感够了为什么还没动静」。
         note_reason("ccb_not_qualified", f"aff={affection:.0f} libido={libido:.0f}")
+        return None
+    # v3.1.66：群聊不进阶。以前这条挡在 _qualifies 里，而传了 consent 就会绕过数值
+    # 门槛，于是群聊里又漏出了场景词（用户可见的越界）。她现在可能有心思，但场合不对。
+    if is_group:
+        note_reason("ccb_not_qualified", "group")
         return None
     if energy < CCB_ENERGY_MIN:
         return None
@@ -1899,15 +1928,21 @@ def evaluate(
         note_reason("ccb_daily_cap", f"{int(turns_today)}")
         return None
 
-    band = _band_for(libido, eff_min)
+    # 档位下限仍从触发阈值推导，但传了 consent 时不能再用固定阈值卡档位：
+    # 她说行、而 libido 还在 38 以下时，_band_for 会返回 None（老毛病「门槛过了
+    # 却找不到档位」）——那就又变成数字在替她否决。此时下限收到 libido 本身，
+    # 档位只决定措辞，深度由 consent.stage_cap 收。
+    band_min = eff_min if consent is None else min(float(eff_min), float(libido))
+    band = _band_for(libido, band_min)
     if not band:
         return None
     score, words = band
     # 阶段跟着档位走，同样从阈值推导——写死 43/48 的话阈值一改就又出缝。
-    ladder = bands(eff_min)
+    ladder = bands(band_min)
     stage = 1 + sum(1 for floor, _s, _w in ladder[1:] if libido >= floor)
     # E1：好感没到「深入」那一档时，只给最浅一档（擦边暧昧），不往深走。
-    if affection < float(affection_deep):
+    # 传了 consent 时这条不再作数：能到多深由她自己那侧回答，不再由好感数字代替。
+    if consent is None and affection < float(affection_deep):
         stage = 1
         words = ladder[0][2]
     # P1 第四档：她**自己**主动度够高时，才开这一档。
@@ -1924,6 +1959,16 @@ def evaluate(
     ):
         stage = len(ladder) + 1
         words = _INITIATIVE_WORDS
+    # v3.1.66：她能到多深由她自己那侧定（边界 / 对这个人 / 余韵）。这一条只**收**
+    # 不放：cap 只把已有的档位压下来，不会把没资格开的那一档放开。
+    if consent is not None:
+        cap = int(getattr(consent, "stage_cap", 0) or 0)
+        if cap > 0 and stage > cap:
+            stage = max(1, cap)
+            if stage <= len(ladder):
+                words = ladder[stage - 1][2]
+            else:
+                words = _INITIATIVE_WORDS
     # v2.28.11：她自己主导时，措辞换成「主语是她」的那一套。
     # 仍然是念头（想自己来 / 不想再等了），不是指令，也不写动作。
     _lead = str(lead or "auto")

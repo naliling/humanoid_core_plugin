@@ -970,6 +970,136 @@
     },
     "collapsed": true
   },
+  "self_model_enabled": {
+    "description": "个人主体层（她自己的底子）",
+    "hint": "开启后她会慢慢形成对自己的认知（性格/偏好/信念/能力/变化/矛盾）、自己的长期目标和经历记录。只写进她自己的角色档案，不影响人设原文，也不会每轮多调一次模型。",
+    "type": "bool",
+    "default": true
+  },
+  "self_inject_self_lines": {
+    "description": "每条消息最多注入几行自我认知",
+    "hint": "默认 1 行。只有「稳定」的认知才会注入（候选只在 /拟人 自我 面板里能看到），而且带冷却，不会每轮都念同一句。填 0 = 这一类不注入，但面板照常可看。",
+    "type": "int",
+    "default": 1,
+    "minimum": 0,
+    "maximum": 3,
+    "slider": {
+      "min": 0,
+      "max": 3,
+      "step": 1
+    }
+  },
+  "self_inject_goal_lines": {
+    "description": "每条消息最多注入几行目标",
+    "hint": "默认 1 行，只在话题跟她的目标有关时才挑得中。填 0 = 不注入。",
+    "type": "int",
+    "default": 1,
+    "minimum": 0,
+    "maximum": 3,
+    "slider": {
+      "min": 0,
+      "max": 3,
+      "step": 1
+    }
+  },
+  "self_reflect_interval_seconds": {
+    "description": "【进阶】自我反思最小间隔(秒)",
+    "hint": "她多久才允许重新想一遍「我最近是什么样的人」，默认 1800 秒（半小时）。调低=认知变得更勤快；调高=更稳。反思要调一次模型，所以有节流。",
+    "type": "float",
+    "default": 1800.0,
+    "minimum": 60.0,
+    "maximum": 86400.0,
+    "slider": {
+      "min": 60.0,
+      "max": 86400.0,
+      "step": 60.0
+    },
+    "collapsed": true
+  },
+  "self_reflect_daily_cap": {
+    "description": "【进阶】自我反思每日上限",
+    "hint": "一天最多反思几次，默认 6。调低=她对自己更固执；调高=更容易被聊天改写。",
+    "type": "int",
+    "default": 6,
+    "minimum": 0,
+    "maximum": 100,
+    "slider": {
+      "min": 0,
+      "max": 100,
+      "step": 1
+    },
+    "collapsed": true
+  },
+  "self_promote_min_evidence": {
+    "description": "【进阶】认知转正要几条证据",
+    "hint": "一条认知要至少这么多条独立证据才从「候选」变成「稳定」（才会进上下文），默认 3。调低=她更容易断定自己是什么样的人。",
+    "type": "int",
+    "default": 3,
+    "minimum": 1,
+    "maximum": 10,
+    "slider": {
+      "min": 1,
+      "max": 10,
+      "step": 1
+    },
+    "collapsed": true
+  },
+  "self_promote_min_days": {
+    "description": "【进阶】认知转正要跨几天",
+    "hint": "证据还必须横跨这么多天，默认 3 天。这一条是「一句聊天不能永久改人格」的保险。",
+    "type": "float",
+    "default": 3.0,
+    "minimum": 0.0,
+    "maximum": 90.0,
+    "slider": {
+      "min": 0.0,
+      "max": 90.0,
+      "step": 1.0
+    },
+    "collapsed": true
+  },
+  "goals_max_active": {
+    "description": "【进阶】同时进行的目标上限",
+    "hint": "默认 5 个。满了以后新目标会先把优先级最低、最久没动的那个挂起（不是丢掉，/拟人 目标 里还能看到并恢复）。",
+    "type": "int",
+    "default": 5,
+    "minimum": 1,
+    "maximum": 20,
+    "slider": {
+      "min": 1,
+      "max": 20,
+      "step": 1
+    },
+    "collapsed": true
+  },
+  "experience_max_lines": {
+    "description": "【进阶】经历记录保留条数",
+    "hint": "她自己的经历流水（experience.<角色>.jsonl）超过这个条数就只保留最近一半，默认 4000 条。只删最老的，不影响已经形成的认知（证据引用会变成失效引用，不会被当成新的证据）。",
+    "type": "int",
+    "default": 4000,
+    "minimum": 100,
+    "maximum": 200000,
+    "slider": {
+      "min": 100,
+      "max": 200000,
+      "step": 100
+    },
+    "collapsed": true
+  },
+  "decisions_max_items": {
+    "description": "【进阶】决策记录保留条数",
+    "hint": "她做过的选择最多留多少条，默认 120 条，超出后只丢最老的已收尾记录（还没对账的尽量留）。",
+    "type": "int",
+    "default": 120,
+    "minimum": 20,
+    "maximum": 500,
+    "slider": {
+      "min": 20,
+      "max": 500,
+      "step": 10
+    },
+    "collapsed": true
+  },
   "inject_token_budget": {
     "description": "【进阶】注入Token预算",
     "hint": "事实块超预算时按显著度从低到高丢句，时间/称呼/场景这些必需品永不丢",
@@ -1950,6 +2080,32 @@
     },
     "description": "收场之后亲近欲回落多少（0~30）。0 表示不回落。",
     "hint": "不回落的话，欲望只会越做越高，下一次更容易被触发。",
+    "condition": {
+      "ccb": true
+    },
+    "collapsed": true
+  },
+  "ccb_use_self_model": {
+    "description": "亲密准入由她自己那一侧决定",
+    "hint": "开启后，「她这会儿想不想」由她自己的私生活状态（想被靠近还是想独处、身体节奏、边界、对当前这个人的亲密权限）决定；好感/欲望数值不再是「她能不能想」的开关。CCB 只管安全、同意、拒绝和场景状态。关掉 = 回到旧版的固定数值门槛。",
+    "type": "bool",
+    "default": true,
+    "condition": {
+      "ccb": true
+    }
+  },
+  "ccb_self_model_floor": {
+    "description": "【进阶】她自己那侧的意愿下限",
+    "hint": "她的意愿值低于这个数就算「这会儿没那个心思」，默认 0.30。这是她自己的尺度，不是好感门：同一份好感，她今天想不想由今天的状态决定。",
+    "type": "float",
+    "default": 0.3,
+    "minimum": 0.0,
+    "maximum": 1.0,
+    "slider": {
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.05
+    },
     "condition": {
       "ccb": true
     },

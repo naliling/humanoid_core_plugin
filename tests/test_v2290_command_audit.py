@@ -84,7 +84,7 @@ def _registered_from_source() -> tuple[set, set]:
 class CommandRegistrationTest(unittest.TestCase):
     """注册表、`COMMAND_NAMES`、帮助文本三份名单必须一致。"""
 
-    def test_the_plugin_registers_nine_plus_thirteen_commands(self):
+    def test_the_plugin_registers_top_level_and_admin_commands(self):
         top, grouped = _registered_from_source()
         # v3.1.10：10 → 9，`/查看昵称` 的顶层别名去掉，只留在「拟人」组里。
         # v3.1.46：新增 `/心事`（叙事心理层面板），9 → 10。
@@ -93,7 +93,8 @@ class CommandRegistrationTest(unittest.TestCase):
         # v2.28.11 多了 `/拟人 时间 城市`（设置她的城市），12 → 13。
         # v3.1.44 多了 `/拟人 角色`（看各身份档案，issue #11 第 4 条），13 → 14。
         # v3.1.61 多了 `/拟人 清除自动称呼`；v3.1.65 多了只读 `/拟人 旧桶`，15 → 16。
-        self.assertEqual(len(grouped), 16, f"管理指令数变了：{sorted(grouped)}")
+        # v3.1.66 多了 `/拟人 自我 / 目标 / 经历 / 决策`（个人主体层的人工查看与修正入口），16 → 20。
+        self.assertEqual(len(grouped), 20, f"管理指令数变了：{sorted(grouped)}")
 
     def test_command_names_cover_every_registered_command(self):
         """`COMMAND_NAMES` 是「这条消息是不是指令」的唯一判据，漏一条就少一条。

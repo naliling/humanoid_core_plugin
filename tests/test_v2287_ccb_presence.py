@@ -137,12 +137,16 @@ class DesireOutsideTheScene(unittest.TestCase):
         self.assertEqual(float(state.get("ccb_stage", 0.0) or 0.0), 0.0, "这个用例里不该进场景")
         self.assertIn("我此刻的欲望", text)
 
-    def test_near_the_threshold_it_still_says_not_yet(self):
+    def test_when_she_decides_she_is_not_up_for_it(self):
+        """v3.1.66：决定权在她自己的 private_life，不再写「还差多少才到线」。"""
         core = _core()
-        _mood(core, libido=36.0)
+        _mood(core, libido=22.0)
         text = core.build_injection("u1")
-        self.assertIn("我此刻的欲望", text)
-        self.assertIn("还没到忍不住的那条线", text)
+        self.assertIn("我此刻没有那个心思", text)
+        self.assertIn("比平常还淡", text)
+        # 门槛算术已经不作数了，注入里不该再出现这种话
+        self.assertNotIn("还没到忍不住的那条线", text)
+        self.assertNotIn("还差", text)
         self.assertNotRegex(text, r"\d+/\d+")
 
     def test_mood_only_mode_also_carries_it(self):
@@ -341,7 +345,11 @@ class BadData(unittest.TestCase):
         }
         line = core.prompt_builder._ccb_presence_line("u1")
         self.assertNotIn("nan", line.lower())
-        self.assertIn("她此刻的欲望", line)
+        # v3.1.66：常驻句现在由她自己的 private_life 出结论，可能是「想」也可能是
+        # 「没那个心思」，但绝不允许是坏值推出来的半句话。
+        self.assertTrue(
+            ("她此刻的欲望" in line) or ("没有那个心思" in line), line
+        )
         self.assertNotRegex(line, r"\d+/\d+")
 
     def test_no_profile_means_nothing_to_say(self):

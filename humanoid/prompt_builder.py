@@ -1124,6 +1124,20 @@ class PromptBuilder:
                 )
         except Exception:
             cooldown_left = 0.0
+        # v3.1.66：她这一侧（SelfModel.private_life）现在决定「她这会儿想不想」，
+        # 所以注入也得读同一个来源；否则上下文还在说门槛、evaluate 已经改看她了。
+        consent = None
+        if bool(getattr(cfg, "ccb_use_self_model", True)):
+            try:
+                consent = self._core.self_consent(
+                    user_id,
+                    affection=affection,
+                    base_affection=base_affection,
+                    libido=libido,
+                    base_libido=base_libido,
+                )
+            except Exception:
+                consent = None
         return self._ccb_desire_presence(
             cfg,
             libido,
@@ -1132,6 +1146,7 @@ class PromptBuilder:
             base_affection=base_affection,
             energy=energy,
             cooldown_left=cooldown_left,
+            consent=consent,
         )
 
     def _ccb_scene_presence(
@@ -1204,6 +1219,54 @@ class PromptBuilder:
             pass
         return text
 
+    def _self_side_presence(
+        self, consent: object, *, libido: float, base_libido: float
+    ) -> str:
+        """v3.1.66：她自己那一侧的现状（替代按门槛算出来的「还差多少」）。
+
+        为什么换口径：门槛不再决定她能不能想。继续写「还差 8 点才到忍不住」，
+        模型就会去追一个已经不作数的数字，也等于把决定权又交回配置里。
+        """
+        readiness = _as_number(getattr(consent, "readiness", 0.0), 0.0)
+        orientation = str(getattr(consent, "orientation", "neutral") or "neutral")
+        recovery = _as_number(getattr(consent, "recovery_left", 0.0), 0.0)
+        grant = int(_as_number(getattr(consent, "grant_level", 0), 0))
+        cap = int(_as_number(getattr(consent, "stage_cap", 0), 0))
+        diff = libido - base_libido
+        if not bool(getattr(consent, "allowed", False)):
+            # 她自己的结论先出来：不是「没到线」，是「这会儿不想」。
+            reason = str(getattr(consent, "reason", "") or "")
+            head = "她此刻没有那个心思，亲近的念头比平常还淡"
+            return head + ("（" + reason + "）" if reason else "")
+        if diff >= 1.0:
+            lead = "她此刻的欲望：比平常想要"
+        elif diff <= -1.0:
+            lead = "她此刻的欲望：比平常淡"
+        else:
+            lead = "她此刻的欲望"
+        bits: List[str] = []
+        if orientation == "approach":
+            bits.append("这会儿想被人靠近")
+        elif orientation == "alone":
+            bits.append("这会儿更想一个人待着")
+        if recovery > 0.0:
+            bits.append("刚收场，还在余韵里（约 " + str(int(recovery // 60)) + " 分钟）")
+        bits.append(
+            {
+                0: "这个人还没到能近身的位置",
+                1: "对这个人只是试探着容许",
+                2: "对这个人已经放得开",
+                3: "对这个人没有保留",
+            }.get(grant, "对这个人还没定")
+        )
+        if 0 < cap <= 1:
+            bits.append("今天最多到擦边暧昧那一步")
+        return (
+            lead + "，她自己那侧：意愿 "
+            + "{:.2f}".format(readiness) + "（0~1，她自己说了算）；"
+            + "；".join(bits)
+        )
+
     def _ccb_desire_presence(
         self,
         cfg: HumanoidConfig,
@@ -1214,6 +1277,7 @@ class PromptBuilder:
         base_affection: Optional[float] = None,
         energy: Optional[float] = None,
         cooldown_left: float = 0.0,
+        consent: object = None,
     ) -> str:
         """不在场景里那半句：亲近欲在什么位置、离「忍不住」还差多少。
 
@@ -1228,6 +1292,10 @@ class PromptBuilder:
         只写「还没到那一步，因为…」，不再宣称她已经忍不住。
         """
         libido = max(0.0, min(50.0, libido))
+        if consent is not None:
+            return self._self_side_presence(
+                consent, libido=libido, base_libido=base_libido
+            )
         aff = _as_number(
             affection if affection is not None else _ccb.CCB_AFFECTION_DEEP,
             _ccb.CCB_AFFECTION_DEEP,
