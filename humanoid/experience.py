@@ -15,6 +15,12 @@
 
 隐私：每条都带 who（哪个用户）与 private 标记；读取时按 who 过滤，
 让 A 的私事永远进不到 B 的上下文（验收 2）。
+
+两层（v4.3.0，报告 P0）：
+- 层 B（private=True，带 who）：某一轮「他：…／她：…」的原始对话，只服务这一个人。
+- 层 A（private=False，who 为空）：只关于她自己的句子（`self_layer_text`）与
+  她自己做的决定。角色级自我认知的反思**只读层 A**——反思写出的 statement 会对
+  所有人注入，读层 B 等于拿 A 的私事给她定人格。
 """
 
 from __future__ import annotations
@@ -22,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import tempfile
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
@@ -52,6 +59,50 @@ SRC_CHAT = "chat"
 SRC_DECISION = "decision"
 SRC_ACTION = "action"
 SRC_MANUAL = "manual"
+
+#: 第二人称：她的话里一出现，就说明这句在讲对方，不进角色级（层 A）。
+_SECOND_PERSON = ("你", "您")
+#: 与对方原话重叠到这个字数，就当成引述；引述不进层 A。
+_PEER_NGRAM = 6
+
+
+def _ngrams(text: Any, n: int = _PEER_NGRAM) -> set:
+    s = "".join(str(text or "").split())
+    return {s[i:i + n] for i in range(max(0, len(s) - n + 1))}
+
+
+def self_layer_text(reply: Any, peer_text: Any = "", *, limit: int = 100) -> str:
+    """她这一轮里「只关于她自己」的话；一句都不合格就返回空串。
+
+    v4.3.0（报告 P0）：角色级自我认知不能从「和某个人的对话」里长出来——以前
+    反思读的是 `include_private=True` 的全量流水（`他：…／她：…`，带 who），模型
+    据此写出的 statement 会对所有人注入。层 A 只收这种句子：不含第二人称、
+    不照抄对方原话、不短于 6 字。宁可这一轮不进层 A，也不把对方写进她的人格。
+
+    `peer_text` 是对方这一轮说的话；传空串只做第二人称过滤（调用方拿不到原话时）。
+    """
+    text = str(reply or "").strip()
+    if not text:
+        return ""
+    peer = _ngrams(peer_text)
+    kept: List[str] = []
+    for raw in re.split(r"[。！？；\n]+", text):
+        line = raw.strip(" ，,、…—-\t")
+        if len(line) < 6:
+            continue
+        if any(word in line for word in _SECOND_PERSON):
+            continue
+        if peer and (peer & _ngrams(line)):
+            continue
+        kept.append(line)
+        if len(kept) >= 2:
+            break
+    if not kept:
+        return ""
+    body = "；".join(kept)
+    if len(body) > limit:
+        body = body[: max(1, limit - 1)] + "…"
+    return "她：" + body
 
 
 def _now_or(now: Optional[float]) -> float:
@@ -145,11 +196,13 @@ class ExperienceStore:
     def read(self, *, limit: int = 20, kinds: Optional[Iterable[str]] = None,
              who: Optional[str] = None, include_private: bool = False,
              since: Optional[float] = None, exclude_who: Optional[str] = None,
-             real_only: bool = False) -> List[Dict[str, Any]]:
+             real_only: bool = False, public_only: bool = False) -> List[Dict[str, Any]]:
         """按时间倒序返回最近若干条。
 
         who 给了就只返回「这个人的」+ 不标记 private 的公共记录；
         exclude_who 用来防串人（A 的私事不进给 B 的上下文）。
+        public_only=True 只返回层 A（`private=False`）：角色级反思只该读这一层。
+        注意 `include_private` 只在 who 给定时生效，只传它挡不住别人的条目。
         """
         items = self._tail(limit=0)
         want_kinds = set(kinds) if kinds else None
@@ -165,6 +218,8 @@ class ExperienceStore:
             if since is not None and float(rec.get("at") or 0.0) < float(since):
                 continue
             rec_who = str(rec.get("who") or "")
+            if public_only and bool(rec.get("private", True)):
+                continue
             if exclude_who and rec_who and rec_who == str(exclude_who):
                 continue
             if who is not None:

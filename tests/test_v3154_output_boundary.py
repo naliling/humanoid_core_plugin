@@ -1,4 +1,9 @@
-"""Core v3.1.54 regression tests for an unmodified model-output boundary."""
+"""Core v3.1.54 / 4.2.0：输入可以注入，模型输出必须原样过边界。
+
+v3.1.54 当初把普通请求注入整个撤了，顺带锁死 inject_context 未注册。4.2.0 恢复
+只读注入（她此刻的身体、日程、心情要真的进模型），但输出边界不变：响应钩子不
+改写、不替换、不拦截模型原文。
+"""
 from __future__ import annotations
 
 import ast
@@ -27,9 +32,16 @@ class StaticSpeechBoundaryTest(unittest.TestCase):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         }
 
-    def test_context_builder_is_not_registered_or_called(self) -> None:
+    def test_context_builder_is_registered_for_request_only(self) -> None:
         method = self.methods["inject_context"]
-        self.assertEqual(method.decorator_list, [])
+        decorators = [
+            node for node in method.decorator_list
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "on_llm_request"
+        ]
+        self.assertEqual(len(decorators), 1, "inject_context 应注册为请求钩子")
+        # 仍然没有任何地方显式调用它：由宿主按钩子调，插件内部不兜第二遍。
         calls = [
             node for node in ast.walk(self.tree)
             if isinstance(node, ast.Call)
@@ -38,7 +50,7 @@ class StaticSpeechBoundaryTest(unittest.TestCase):
         ]
         self.assertEqual(calls, [])
 
-    def test_only_nonmutating_request_hook_remains_registered(self) -> None:
+    def test_request_hooks_are_read_only(self) -> None:
         registered = []
         for method in self.methods.values():
             if any(
@@ -48,8 +60,21 @@ class StaticSpeechBoundaryTest(unittest.TestCase):
                 for decorator in method.decorator_list
             ):
                 registered.append(method.name)
-        self.assertEqual(registered, ["show_input_state"])
+        self.assertEqual(sorted(registered), ["inject_context", "show_input_state"])
         self.assertEqual(self.methods["guard_sibling_chat"].decorator_list, [])
+
+        # 请求钩子只读请求、追加注入；不许碰模型输出。
+        mutators = {"set_result", "set_result_content", "set_plain_text"}
+        for name in ("inject_context", "show_input_state"):
+            for node in ast.walk(self.methods[name]):
+                if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                    self.assertFalse(
+                        any(isinstance(t, ast.Attribute) and t.attr == "completion_text" for t in targets),
+                        f"{name} 不该改写 completion_text",
+                    )
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                    self.assertNotIn(node.func.attr, mutators, f"{name} 不该改宿主结果")
 
         method = self.methods["show_input_state"]
         body_nodes = [node for stmt in method.body for node in ast.walk(stmt)]

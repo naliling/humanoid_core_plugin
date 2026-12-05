@@ -36,6 +36,22 @@ def weekday_cn(moment: datetime) -> str:
     return WEEKDAY_NAMES[moment.weekday()]
 
 
+ZONE_SOURCE_ROLE = "role"        # 角色单独设的城市（tz_city_override）
+ZONE_SOURCE_CONFIG = "config"    # 插件配置里的 timezone_city
+ZONE_SOURCE_SYSTEM = "system"    # 没定城市，按这台机器的时区过日子
+
+_ZONE_SOURCE_LABELS = {
+    ZONE_SOURCE_ROLE: "角色单独设的城市（tz_city_override）",
+    ZONE_SOURCE_CONFIG: "插件配置 timezone_city",
+    ZONE_SOURCE_SYSTEM: "系统时区（还没定城市）",
+}
+
+
+def zone_source_label(source: str) -> str:
+    """来源代号 → 中文说明；未知代号返回空串（调用方省略整句）。"""
+    return _ZONE_SOURCE_LABELS.get(str(source or ""), "")
+
+
 @dataclass(frozen=True, slots=True)
 class ZoneState:
     """她此刻按哪个钟过日子，以及为什么。"""
@@ -44,6 +60,9 @@ class ZoneState:
     zone_name: str      # 生效的 IANA 名；"" = 没时区，用宿主机
     offset_minutes: int
     note: str           # 退化原因；"" = 正常
+    # 这个时区是谁定的（ZONE_SOURCE_*）。诊断要能回答「我填了城市，为什么还是机器时间」
+    # ——那是角色覆盖、插件配置、还是根本没填，三种情况的修法完全不同。
+    source: str = ""
 
 
 def _resolve_zone_uncached(city: str) -> tuple[tzinfo | None, str, bool]:
@@ -235,6 +254,21 @@ class Clock:
         return self._config().timezone_city
 
     @property
+    def city_source(self) -> str:
+        """当前城市是谁定的（ZONE_SOURCE_*），与 city 同一套判定顺序。"""
+        if self._city_provider is not None:
+            try:
+                override = (self._city_provider() or "").strip()
+            except Exception:
+                override = ""
+            if override:
+                return ZONE_SOURCE_ROLE
+        city = str(self._config().timezone_city or "").strip()
+        if not city or city == DEFAULT_CITY_PLACEHOLDER:
+            return ZONE_SOURCE_SYSTEM
+        return ZONE_SOURCE_CONFIG
+
+    @property
     def display_city(self) -> str | None:
         """能说出口的城市名；**说不出来时返回 None，调用方必须省略整句**。
 
@@ -278,6 +312,7 @@ class Clock:
             zone_name=name if tz is not None else "",
             offset_minutes=int(offset.total_seconds() // 60) if offset else 0,
             note=note,
+            source=self.city_source,
         )
 
     @property

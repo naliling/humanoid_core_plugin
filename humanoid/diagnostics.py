@@ -10,7 +10,15 @@ from astrbot.api import logger
 
 from . import memory_link
 from .config import HumanoidConfig
-from .clock import DEFAULT_CITY_PLACEHOLDER, weekday_cn, format_offset
+from .clock import (
+    DEFAULT_CITY_PLACEHOLDER,
+    ZONE_SOURCE_CONFIG,
+    ZONE_SOURCE_ROLE,
+    ZONE_SOURCE_SYSTEM,
+    format_offset,
+    weekday_cn,
+    zone_source_label,
+)
 from .services.weather import effective_location as _weather_effective_location
 from .slots import parse_time
 from .llm import (
@@ -251,6 +259,21 @@ def _timezone_lines(
             f"- 「{label}」没拿到可用时区 → 她此刻按这台机器的时间过日子："
             f"{format_offset(moment)}，{moment.strftime('%H:%M')}"
         )
+    # 生效时区**是谁定的**。这一段是补的：以前只有「东京 → Asia/Tokyo（UTC+09:00）」，
+    # 于是「我在角色里设了城市，为什么她还是按机器时间说话」这类问题，面板上一个字都
+    # 答不上来——角色覆盖、插件配置、没填，三者的修法完全不同。
+    source = str(getattr(zone, "source", "") or "")
+    if not source:
+        # 老构造点（测试桩、外部拼的 ZoneState）没有 source，按城市名反推，别空着。
+        source = ZONE_SOURCE_SYSTEM if city in ("", DEFAULT_CITY_PLACEHOLDER) else ZONE_SOURCE_CONFIG
+    label = zone_source_label(source)
+    if label:
+        extra = ""
+        if source == ZONE_SOURCE_SYSTEM:
+            extra = "：她就按这台机器的时区过日子，填 timezone_city 或给这个角色单独设城市才会变"
+        elif source == ZONE_SOURCE_ROLE:
+            extra = "：只影响这个角色，别的角色仍按插件配置"
+        lines.append(f"- 时区来源：{label}{extra}")
     if host_offset != zone.offset_minutes:
         diff = (zone.offset_minutes - host_offset) / 60
         lines.append(
@@ -642,6 +665,8 @@ def build_report(
     role_id: str = "",
     failed_loops: dict[str, float] | None = None,
     weather_status: dict[str, Any] | None = None,
+    ccb_status: dict[str, Any] | None = None,
+    self_view_status: dict[str, Any] | None = None,
 ) -> str:
     """诊断报告。**任何一处取值/格式化炸了都不能让这条命令整体报错**。
 
@@ -665,6 +690,8 @@ def build_report(
             role_id=role_id,
             failed_loops=failed_loops,
             weather_status=weather_status,
+            ccb_status=ccb_status,
+            self_view_status=self_view_status,
         )
     except Exception as exc:  # noqa: BLE001 - 兜底就是为了诊断页还能打开
         logger.exception("诊断报告生成失败")
@@ -691,6 +718,8 @@ def _build_report_body(
     role_id: str = "",
     failed_loops: dict[str, float] | None = None,
     weather_status: dict[str, Any] | None = None,
+    ccb_status: dict[str, Any] | None = None,
+    self_view_status: dict[str, Any] | None = None,
 ) -> str:
     available = resolver.available_ids()
     lines = [f"〖拟人诊断〗v{version}", ""]
@@ -878,6 +907,43 @@ def _build_report_body(
         lines.append("- 生理层已开启，但还没有角色实例")
     # v3.0.0（P2-24）：长期记忆桥接的失败原因不能只躺在 last_error() 里没人读。
     lines.append(_memory_link_line())
+
+    # 她的自我（v4.3.0）：只报数量，不把 statement 原文写进诊断——诊断会被转成
+    # 图片发到群里，她的心里话不该在那里出现。
+    lines += ["", "【她的自我（角色级）】"]
+    sv = self_view_status or {}
+    if not sv:
+        lines.append("- 读不出来（主体层未初始化，不影响聊天）")
+    else:
+        lines.append(
+            f"- 稳定自我认知 {int(sv.get('stable', 0) or 0)} 条；"
+            f"在推进的目标：{'有' if sv.get('goal') else '暂无'}"
+        )
+        lines.append(
+            "- 只含她自己的材料（自己的动作、决定、日程）；"
+            "与任何人的对话不进这一层，只留在那个人自己的关系上下文里"
+        )
+
+    lines += ["", "【亲密状态】"]
+    ccb = ccb_status or {}
+    if not cfg.ccb:
+        lines.append("- 已关闭（ccb=false）：不会进入亲密情境，也不会写这类记忆")
+    elif not ccb:
+        lines.append("- 已开启，但状态读不出来（不影响聊天）")
+    else:
+        lines.append(
+            f"- 门槛：亲近欲 {cfg.ccb_libido_min:.0f} 起（连续状态，涨幅不再作为准入门槛；"
+            f"好感 {cfg.ccb_affection_min:.0f}/{cfg.ccb_affection_deep:.0f} 只影响深度与主动度）"
+        )
+        lines.append(
+            f"- 档案 {int(ccb.get('users', 0) or 0)} 人：场景中 {int(ccb.get('in_scene', 0) or 0)}，"
+            f"余韵 {int(ccb.get('aftercare', 0) or 0)}"
+        )
+        lines.append(f"- 最近一次：{ccb.get('last_text') or '还没有过'}")
+        lines.append(
+            f"- 待写回记忆：{int(ccb.get('queue', 0) or 0)} 条"
+            "（普通消息到达时写；失败会退避后重试，不会丢）"
+        )
 
     lines += ["", "【Token 预算】"]
     # 探针失败也要说话：以前返回空 dict，这一节只剩一个标题，用户看不出是「没算」

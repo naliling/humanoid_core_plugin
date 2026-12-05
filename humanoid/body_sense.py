@@ -144,9 +144,9 @@ _DELTA_PHRASES = (
 )
 
 # 余韵窗的三档（按还剩多久）。窗口长度来自配置，这里只按比例分档。
-_AFTERCARE_EARLY = "身上还热着，腰有点酸，不太想动"
-_AFTERCARE_MID = "缓过来一些了，腿还有点软"
-_AFTERCARE_LATE = "差不多缓过来了，就是有点困"
+_AFTERCARE_EARLY = "身上还热着，下面有点肿，穴口还发酸"
+_AFTERCARE_MID = "缓过来一些了，腿还有点软，下面还湿着"
+_AFTERCARE_LATE = "差不多缓过来了，就是有点困，小腹还热着"
 
 
 def _num(value: Any, default: float = 0.0) -> float:
@@ -273,6 +273,19 @@ def collect(core: Any, user_id: str, now: Optional[float] = None) -> Optional[Se
     )
 
 
+def _organ(sense: Sense) -> str:
+    """她自己的性器官此刻是什么状态——只陈述身体，不写动作、不写对方。"""
+    if sense.stage <= 0:
+        return ""
+    if sense.phase >= 4 or sense.satisfy >= _ccb.CCB_SATISFY_FULL:
+        return "穴口还合不太拢，小腹一阵阵发热"
+    if sense.phase == 3:
+        return "小穴一阵阵发酸，下面湿得厉害"
+    if sense.phase == 2:
+        return "肉穴里被撑得发胀，穴口一圈发烫"
+    return "穴口有点湿，外阴还发着热"
+
+
 def _fullness(sense: Sense) -> str:
     """充盈：估深 / 上限的比例分档；过深单独一句（它同时是「边界」那条轴）。"""
     if sense.depth_cm <= 0:
@@ -357,7 +370,8 @@ def feelings(sense: Optional[Sense], limit: int = MAX_SCENE_PHRASES) -> List[str
     """场景内的体感短句，按信息量排序，最多 `limit` 句。
 
     排序理由：充盈最先（它由深度/上限/阶段共同决定，是最有信息量的一条），
-    其次角度与位置（决定身体怎么受力），然后节奏、呼吸、敏感、体力、羞耻、依恋。
+    接着是她自己身体的直接状态（哪个部位、什么感觉），然后角度与位置、
+    节奏、呼吸、敏感、体力、羞耻、依恋。
     超出 `limit` 的丢掉——预算要留给关系与情绪。
     """
     if sense is None or sense.stage <= 0:
@@ -365,6 +379,7 @@ def feelings(sense: Optional[Sense], limit: int = MAX_SCENE_PHRASES) -> List[str
     out: List[str] = []
     for phrase in (
         _fullness(sense),
+        _organ(sense),
         _angle(sense),
         _pace(sense),
         _BREATH_FEELINGS.get(sense.phase, ""),

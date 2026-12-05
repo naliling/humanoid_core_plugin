@@ -25,6 +25,7 @@ import json
 import tempfile
 import unittest
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 from humanoid import ccb
@@ -71,7 +72,9 @@ def _core(ccb_on: bool = True, persona: str = FEMALE, **extra) -> HumanoidCoreIn
         resolver=c, gateway=None, persona_source=src,
     )
     asyncio.run(src.persona("bot1"))
-    core.clock = FrozenClock(datetime(2026, 9, 26, 23, 0))
+    # 冻结时刻要带上**她的**时区（配置城市北京）：不带 tzinfo 时 `clock.tz` 是 None，
+    # 日键会退成宿主日——测试机在纽约/UTC 时「跨天」就会算错一天（假失败）。
+    core.clock = FrozenClock(datetime(2026, 9, 26, 23, 0, tzinfo=ZoneInfo("Asia/Shanghai")))
     return core
 
 
@@ -389,7 +392,7 @@ class DailyCapRegression(unittest.TestCase):
         state = _state(core)
         layer = EmotionLayer(core)
         now = core.now_epoch()
-        state["ccb_day"] = float(ccb._day_index(now))
+        state["ccb_day"] = float(ccb._day_index(now, core.clock.tz))
         state["ccb_turns"] = 3.0
         state["ccb_satisfy"] = 50.0
         self.assertFalse(layer._roll_ccb_day(state, now), "同一天不该动状态")
@@ -401,7 +404,7 @@ class DailyCapRegression(unittest.TestCase):
         state = _state(core)
         layer = EmotionLayer(core)
         now = core.now_epoch()
-        state["ccb_day"] = float(ccb._day_index(now))
+        state["ccb_day"] = float(ccb._day_index(now, core.clock.tz))
         state["ccb_turns"] = 8.0
         state["ccb_satisfy"] = 80.0
         self.assertTrue(layer._roll_ccb_day(state, now + 86400.0))
@@ -413,7 +416,7 @@ class DailyCapRegression(unittest.TestCase):
         now = core.now_epoch()
         gate = now - ccb.CCB_COOLDOWN_SECONDS - 60.0
         state["ccb_turns"] = 8.0
-        state["ccb_day"] = float(ccb._day_index(now))
+        state["ccb_day"] = float(ccb._day_index(now, core.clock.tz))
         state["ccb_satisfy"] = 0.0
         state["ccb_gate_at"] = gate
         state["ccb_last_at"] = gate
@@ -450,7 +453,7 @@ class DailyCapRegression(unittest.TestCase):
         )
         self.assertEqual(
             float(state.get("ccb_day", 0.0) or 0.0),
-            float(ccb._day_index(core.now_epoch())),
+            float(ccb._day_index(core.now_epoch(), core.clock.tz)),
             "跨天滚动必须把 ccb_day 推到今天",
         )
 

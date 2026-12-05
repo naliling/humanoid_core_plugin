@@ -715,15 +715,35 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("【我现在的情况】", req.system_prompt, "变化的状态段不该再进 system_prompt")
 
     async def test_injection_is_fast_even_with_slow_provider(self):
-        self.provider.delay = 5.0
+        """provider 慢不该拖住注入。
+
+        v4.3.0：断言从「绝对 1.0 秒」改成「与同一进程空载基线的增量」，并保留 3 秒
+        绝对上限。原来的 1.0 秒贴在这台机器的满载耗时上（全量跑到这里实测 1.17 秒、
+        单独跑 0.66~0.86 秒），钩子里一旦真的 await provider，30 次至少 150 秒，
+        用增量判既能抓住阻塞，又不会因为机器忙就误报。
+        """
+        loop = asyncio.get_running_loop()
         self.raw["schedule_provider_name"] = "p1"
         self.star.engine.reload_config(self.raw)
-        loop = asyncio.get_running_loop()
+
+        self.provider.delay = 0.0
+        started = loop.time()
+        for _ in range(30):
+            await self.star.inject_context(FakeEvent("你好"), FakeProviderRequest(""))
+        baseline = loop.time() - started
+
+        self.provider.delay = 5.0
+        self.star.engine.reload_config(self.raw)
         started = loop.time()
         for _ in range(30):
             await self.star.inject_context(FakeEvent("你好"), FakeProviderRequest(""))
         elapsed = loop.time() - started
-        self.assertLess(elapsed, 1.0, f"30 次注入耗时 {elapsed:.2f}s，说明钩子里有阻塞调用")
+        self.assertLess(
+            elapsed - baseline,
+            1.0,
+            f"provider 慢 5 秒时注入比基线多花 {elapsed - baseline:.2f}s，说明钩子里在等 provider",
+        )
+        self.assertLess(elapsed, 3.0, f"30 次注入耗时 {elapsed:.2f}s，说明钩子里有阻塞调用")
 
     async def test_injection_respects_environment_mode(self):
         self.raw["environment_mode"] = "group"

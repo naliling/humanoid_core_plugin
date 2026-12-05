@@ -308,6 +308,12 @@ class ContractCapabilityTest(unittest.TestCase):
         "event": ("event",),
         "identity": ("identity",),
         "outfit": ("outfit",),
+        # v4.0.0：日程成色（来源 llm/template、闸门计数、够不够格当由头）。
+        "schedule": ("schedule",),
+        # v4.1.0：亲密功能开关与门槛（enabled / 四个门槛 / scene_idle_minutes）。
+        "ccb": ("ccb",),
+        # v4.3.0：角色级自我认知（stable / goal / focus）。
+        "self_view": ("self_view",),
     }
 
     def test_every_capability_has_a_real_block(self):
@@ -339,7 +345,7 @@ class ContractCapabilityTest(unittest.TestCase):
         facade_caps = set(CAPABILITIES)
         self.assertEqual(facade_caps, {
             "brief", "clock", "events", "fingerprint", "dreams", "wake",
-            "intimacy", "identity", "user", "psyche",
+            "intimacy", "identity", "user", "psyche", "self_view",
         })
 
 

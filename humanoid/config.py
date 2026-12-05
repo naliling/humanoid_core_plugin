@@ -367,10 +367,11 @@ class HumanoidConfig:
     # 起步就够不到「想更进一步」的门槛，报告 P1-5 说的「默认值互相矛盾」就是这一处。
     # 55 比 50 高 5 分，delta_cap=2 时三条消息就能越过门槛，既够得到又不会一上来就满。
     mood_initial_affection: int = 55
-    # ccb 的四个门槛，与 ccb.py 里的同名常量保持一致（schema 有测试钉住）。
-    # 面板上不解释它们是什么：那是用户自己去试的事，写清楚反而是替他们做判断。
-    ccb_libido_min: float = 38.0
-    ccb_libido_rise: float = 4.0
+    # 4.2.0：亲近欲从「五道参数全中」改成连续状态——能不能开始只看亲近欲这一条，
+    # 好感不再参与准入，只决定走到哪一档、她多主动。libido_rise / affection_rise
+    # 两个旧门槛保留字段（旧配置还能读），但已不参与判定；默认归零免得误导。
+    ccb_libido_min: float = 30.0
+    ccb_libido_rise: float = 0.0
     ccb_affection_min: float = 50.0
     ccb_affection_rise: float = 8.0
     ccb_affection_deep: float = 75.0

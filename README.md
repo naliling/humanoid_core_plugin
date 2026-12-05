@@ -4,7 +4,9 @@
 > 不是一句人设，是一整天的生活。
 > 插件负责她的身体、日程、情绪和关系背景；怎么说话，仍然由大模型按人设自己决定。
 
-![version](https://img.shields.io/badge/version-v3.1.67-2563eb?style=flat-square)
+> 我快受不了了 插件弄得好难 没人反馈……没人帮助……没人推荐……问题自己找，方案自己定……再这样……窝要崩了＞︿＜难受……
+
+![version](https://img.shields.io/badge/version-v4.3.0-2563eb?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-QQ%20%7C%20AstrBot-2ea44f?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat-square)
 ![license](https://img.shields.io/badge/license-%E7%A7%81%E7%94%A8-blue?style=flat-square)
@@ -16,7 +18,8 @@
 
 ## 它做什么
 
-「人形化核心伴侣」是给 AstrBot 做的拟人化插件：给她一份会变的身体、一整天的日程和会波动的情绪，让角色不只是一句固定人设。
+「人形化核心伴侣」让角色真正拥有会随时间变化的身体和生活，而不只是一句固定人设。
+她会累、会困、会饿、会因为互动心情起伏；日程推着她从早到晚过完一天。这些状态会进入对话，让她说的话和当下一致。可单独用，也可和「自主拟人伴侣」一起，让主动消息也带上她的身体与心情。
 
 - 她有会随时间变化的**身体**：精力、困意、睡眠债、饥饿、生理周期，不要求你先说话才更新；
 - 她有一整天的**日程**：当前段保持到自然边界；清醒时可因睡眠压力或明确打断提前评估，高饥饿会推动下一个可行进食尝试；

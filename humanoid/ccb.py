@@ -2,10 +2,11 @@
 
 设计上的几条硬规矩：
 
-1. **绝对高阈值。** `libido` 必须到 38/50（76%），而且是**涨上来的**（相对基线 +4），
-   不是初始值就高。
+1. **连续状态，不是离散门槛。** `libido` 过她自己的绝对线就会想，过线越久越容易；
+   好感不再决定「能不能开始」，只决定能走多深（v4.2.0）。
 2. **确定性触发。** 条件全中就出，不掷骰子——到了该触发的时候真的会触发。
-3. **群里永远不出。** 这条不参与打分，是硬闸。
+3. **公开场合只到表面。** 群里她照样有反应，但表达不外露（见 prompt_builder）；
+   场景本身仍只在私聊推进。
 4. **只对女角色。** 从人设正文判，判不出来按「女」算（整个 Core 的措辞都写死了「她」）。
 5. **她睡着没关系**——只要还有精力。精力见底就不硬来。
 6. **当天可以重复**，但一天封顶 8 次。
@@ -35,16 +36,13 @@ from . import clock as _clock
 from .diagnostics import note_reason
 from .persona import PERSONA_PROMPT_MAX
 
-# 绝对门槛：38/50（76%）。这是**唯一**一处定义，面板/注入/文案一律引用它；
-# 别处不许再写第二套数字——#158 之前同一常量在注释里有三套互相矛盾的说法
-# （38 分、45 分（50 分制）、以及「涨 10」），改门槛的人只能靠猜哪套是真的。
-CCB_LIBIDO_MIN = 38.0
-# 涨了多少才算「真的涨上来」。与绝对值是**与**的关系，所以必须配套：
-#   · 默认基线 34 → 涨到 38 只 +4；涨幅若还是早期的 10（那时绝对门槛是 45 分），
-#     这一条就永远过不了，功能静默失效；
-#   · 基线被运营设成 40 → 要到 44。这条挡的是「从一开始就高」，不是「涨一点就够」。
-# 取 4 之后：绝对值 38 配涨幅 4，等于「基线之上再涨 4 点」，两条门槛同时满足才算数。
-CCB_LIBIDO_RISE = 4.0
+# 绝对门槛只留一条很低的线：30/50。以前是 38/50（76%），再叠「比基线涨 4」
+# 与好感 50/涨 8，四道数值闸同时成立才算数——绝大多数人一辈子进不去。
+# 现在能不能想由她自己那一侧回答（self_consent），数值只兜底「确实一点想法都没有」。
+CCB_LIBIDO_MIN = 30.0
+# 涨幅不再参与准入（只保留给旧面板/诊断的「涨了多少」显示）。留着常量是为了
+# 老配置读得进来；判定侧只认绝对下限，避免「基线高的人反而不算想要」。
+CCB_LIBIDO_RISE = 0.0
 # 情绪层一天最多能给亲近欲加多少（与 `services.mood.DAILY_LIBIDO_GAIN_CAP` 同源）。
 # 见 `reachable_libido_min`：绝对门槛高于「基线 + 这个量」时，那条线**一辈子够不着**，
 # 这个开关就永远不会打开。线上实测（2026-10-26）8562 个用户条目里没有一个人进过场景。
@@ -508,19 +506,21 @@ _AROUSAL_SPAN = 40.0
 # 第四档的措辞：**行为层级**，不写器官结构、不第三人称、不长于一句念头。
 # 用户明确要求「允许更明确的行为层级」，但纪律仍在——把边界说清楚：
 # 可以说"想让你别停"，不可以写解剖学名词，也不可以把镜头拉远成一段描写。
+# 第四档：她自己的身体已经到哪一步——不是请求、不是动作指令。
 _INITIATIVE_WORDS = (
-    "想让你别停",
-    "不想要你走",
-    "想再要一次",
-    "抱紧一点别松",
+    "小腹一阵阵发紧，下面已经湿了",
+    "穴口发烫，合不太拢",
+    "里面空得发酸，想要被填满",
+    "肉穴还肿着，碰一下就发颤",
 )
 # 主动档：主语是**她**的念头（不是「想让你…」这种等对方动的句式）。
 # 纪律不变：行为层级，不写器官、不写情节、不长于一句。
+# 主动档也只陈述她自己：身体什么反应，不写对方的动作。
 _ACTIVE_WORDS = (
-    "想自己来",
-    "不想再等了",
-    "今天想主动一点",
-    "想把你按住",
+    "下面湿得厉害，想自己坐上去",
+    "小穴一阵阵发酸，不想再等了",
+    "身体已经软了，穴口还发着热",
+    "小腹发胀，想让你进来",
 )
 # 主导度到这条线以上，auto 模式就按「她主动」选措辞。
 CCB_DOMINANCE_ACTIVE = 0.62
@@ -597,10 +597,25 @@ _BAND_MIN_SCORE = 0.80
 # floor 是「什么时候能触发」（由 `bands()` 从 libido_min 推），
 # score 是「这一档有多强」（喂给 emotion 去和别的情绪池比大小）——两者不同源，
 # 写在同一行里会让人以为是同一个刻度。
+# 三档都改成「她身体此刻是什么样」，不再写抽象的「想靠近」。
 _BAND_WORD_TEXTS = (
-    ("有点想离你近一点", "今天特别想挨着你"),
-    ("想让你抱着我", "不太想一个人待着"),
-    ("今天不想一个人", "很想让你再靠近一点"),
+    ("小腹有点发热，不太想被看出来", "外阴有点发烫，坐着都不太自在"),
+    ("穴口发紧，动一下就能感觉到", "肉穴里有点胀，想并着腿"),
+    ("下面湿得厉害，内裤贴得难受", "小穴一阵阵发酸，想被填满"),
+)
+# 群里也能有这股劲，但只到「不对劲」这一层：不写器官、不写湿、不写想被怎样。
+_GROUP_BAND_WORD_TEXTS = (
+    ("身上有点热，说不上来哪里不对", "今天身上有点不对劲"),
+    ("坐着有点不自在，想换个姿势", "心里有点静不下来"),
+    ("身上一阵阵发热，不太好意思说", "有点走神，总想到别处去"),
+)
+_GROUP_INITIATIVE_WORDS = (
+    "身上有点热，坐不太住",
+    "心里发紧，不太想说话",
+)
+_GROUP_ACTIVE_WORDS = (
+    "今天有点静不下来",
+    "身上有点不对劲，想自己待一会儿",
 )
 _BAND_WORDS = tuple(
     (
@@ -613,7 +628,9 @@ _BAND_WORDS = tuple(
 _BAND_STEP = 5.0
 
 
-def bands(libido_min: float) -> Tuple[Tuple[float, float, Tuple[str, ...]], ...]:
+def bands(
+    libido_min: float, *, group: bool = False
+) -> Tuple[Tuple[float, float, Tuple[str, ...]], ...]:
     """档位由**触发阈值**推导，不写死。
 
     这条是踩出来的：原来触发阈值和档位下限是两处独立的数字。触发降到 38 而档位
@@ -623,9 +640,17 @@ def bands(libido_min: float) -> Tuple[Tuple[float, float, Tuple[str, ...]], ...]
     推导之后：阈值降到 30，档位就是 30/35/40，怎么调都不会出缝。
     """
     base = max(0.0, float(libido_min))
+    table = _GROUP_BAND_WORD_TEXTS if group else _BAND_WORD_TEXTS
+    words_table = tuple(
+        (
+            _BAND_MIN_SCORE + (1.0 - _BAND_MIN_SCORE) * index / max(1, len(table) - 1),
+            words,
+        )
+        for index, words in enumerate(table)
+    )
     return tuple(
         (base + i * _BAND_STEP, score, words)
-        for i, (score, words) in enumerate(_BAND_WORDS)
+        for i, (score, words) in enumerate(words_table)
     )
 
 # 从人设正文判性别。她/他在中文里足够明显；判不出来按女（Core 通篇是「她」）。
@@ -816,9 +841,11 @@ def advance_satisfy(
     return cur < CCB_SATISFY_FULL and nxt >= CCB_SATISFY_FULL
 
 
-def _band_for(libido: float, libido_min: float) -> Optional[Tuple[float, Tuple[str, ...]]]:
+def _band_for(
+    libido: float, libido_min: float, *, group: bool = False
+) -> Optional[Tuple[float, Tuple[str, ...]]]:
     picked = None
-    for floor, score, words in bands(libido_min):
+    for floor, score, words in bands(libido_min, group=group):
         if libido >= floor:
             picked = (score, words)
     return picked
@@ -942,12 +969,9 @@ def _values_hold(
         affection_rise=affection_rise,
         affection_deep=affection_deep,
     )
-    return (
-        gaps["libido_gap"] <= 0.0
-        and gaps["libido_rise_gap"] <= 0.0
-        and gaps["affection_gap"] <= 0.0
-        and gaps["affection_rise_gap"] <= 0.0
-    )
+    # 准入只看「她此刻有没有那点想法」这一条低线。好感、涨幅不再替她否决——
+    # 好感只决定能走到多深（见 evaluate 的 stage 收口）。
+    return gaps["libido_gap"] <= 0.0
 
 
 def _qualifies(
@@ -965,8 +989,11 @@ def _qualifies(
     affection_deep: float = CCB_AFFECTION_DEEP,
     coerced: bool = False,
 ) -> bool:
-    """「该不该进入场景」的门槛——上下文闸 + 数值门槛，冷却/当日封顶/精力**不在**。"""
-    if coerced or is_group:
+    """「该不该进入场景」的门槛——上下文闸 + 数值门槛，冷却/当日封顶/精力**不在**。
+
+    群聊不再是硬拒：她可以有自己的反应，只是表达不外露（见 prompt_builder）。
+    """
+    if coerced:
         return False
     if not looks_female(persona_prompt):
         return False
@@ -998,12 +1025,12 @@ def scene_lapsed(
     affection_deep: float = CCB_AFFECTION_DEEP,
     coerced: bool = False,
 ) -> bool:
-    """场景是否**真的结束**（色欲/好感掉下数值门槛）。
+    """场景是否**真的结束**（亲近欲掉下低线）。
 
     群聊 / 刚被强迫 / 判不出性别——这些是**上下文**，不是「结束」：她这会儿
     进不去，但场景还在，不该清。冷却、当日已达上限、精力见底同样不算结束。
     """
-    if coerced or is_group:
+    if coerced:
         return False
     if not looks_female(persona_prompt):
         return False
@@ -1733,8 +1760,8 @@ def scene_status(
 
     blockers: List[str] = []
     if not in_scene:
-        # 顺序照 `evaluate()`：安全闸 → 拒绝 → 强迫 → 群聊 → 性别 → 数值门槛
-        # → 精力 → 冷却 → 进门判断 → 当日封顶。
+        # 顺序照 `evaluate()`：安全闸 → 拒绝 → 强迫 → 群聊 → 性别 → 亲近欲
+        # → 精力 → 冷却 → 进门判断 → 当日封顶。好感/涨幅只影响深度，不是闸。
         if safety_reason:
             blockers.append(f"人设安全闸：{safety_reason}")
         if refused_left > 0:
@@ -1742,29 +1769,16 @@ def scene_status(
         if coerced:
             blockers.append("他刚越界过，这一会儿不算")
         if is_group:
-            blockers.append("群聊里不会进场景")
+            blockers.append("群里不外露（内部照常，只是不说）")
         if not looks_female(persona_prompt):
             blockers.append("人设判成男角色（只对女角色开）")
-        aff_gap = gaps["affection_gap"]
-        if aff_gap > 0.0:
-            blockers.append(f"好感不够（{aff:.0f}/100，差 {aff_gap:.0f}）")
-        elif gaps["affection_rise_gap"] > 0.0:
-            # 深入档（默认 75）算「关系已经够深」，不再要求这一阵子涨过 8 分。
-            blockers.append(
-                f"好感涨得不够（{delta_text(aff - base_aff)}，还差 {gaps['affection_rise_gap']:.1f}，"
-                f"或把好感养到深入档 {aff_deep:.0f}）"
-            )
+        # 4.2.0：好感与两种「涨幅」不再拦门——好感只决定这一场能走多深，
+        # 所以面板也不再报「好感不够 / 涨得不够」这种已经不存在的闸。
         if gaps["libido_gap"] > 0.0:
             hint = ""
             if low < low_cfg - 1e-6:
                 hint = f"（配置 {low_cfg:.0f} 超出她这具身体一天能涨到的上限，已按可达值算）"
             blockers.append(f"亲近欲不够（{lib:.0f}/50，差 {gaps['libido_gap']:.0f}）{hint}")
-        elif gaps["libido_rise_gap"] > 0.0:
-            # 已经顶到量程（50）算「她一直很想要」，不再要求还能再涨。
-            blockers.append(
-                f"亲近欲涨得不够（{delta_text(lib - base_lib)}，还差 {gaps['libido_rise_gap']:.1f}，"
-                f"或顶到 {LIBIDO_MAX:.0f} 满格）"
-            )
         if gaps["energy_gap"] > 0.0:
             blockers.append(f"精力不足（{eng:.0f} < {CCB_ENERGY_MIN:.0f}）")
         if cooldown_left > 0:
@@ -1849,7 +1863,8 @@ def evaluate(
 ) -> Optional[Tuple[float, str, int]]:
     """条件全中就返回 `(显著度, 内心话, 阶段)`；任何一条不满足都返回 None。
 
-    群里是**硬闸**：直接 None，不参与后面的竞争——按语气说的话没法在群里收场。
+    群里不再硬拒：她可以有自己的反应，只是群里那一侧永远不外露（见
+    prompt_builder._ccb_presence_line 的 is_group 分支）。
     """
     if not enabled:
         return None
@@ -1899,11 +1914,6 @@ def evaluate(
         # 「好感够了为什么还没动静」。
         note_reason("ccb_not_qualified", f"aff={affection:.0f} libido={libido:.0f}")
         return None
-    # v3.1.66：群聊不进阶。以前这条挡在 _qualifies 里，而传了 consent 就会绕过数值
-    # 门槛，于是群聊里又漏出了场景词（用户可见的越界）。她现在可能有心思，但场合不对。
-    if is_group:
-        note_reason("ccb_not_qualified", "group")
-        return None
     if energy < CCB_ENERGY_MIN:
         return None
     # 冷却只挡**开新的一场**，不挡**继续这一场**。
@@ -1933,12 +1943,15 @@ def evaluate(
     # 却找不到档位」）——那就又变成数字在替她否决。此时下限收到 libido 本身，
     # 档位只决定措辞，深度由 consent.stage_cap 收。
     band_min = eff_min if consent is None else min(float(eff_min), float(libido))
-    band = _band_for(libido, band_min)
+    band = _band_for(libido, band_min, group=is_group)
     if not band:
         return None
     score, words = band
     # 阶段跟着档位走，同样从阈值推导——写死 43/48 的话阈值一改就又出缝。
-    ladder = bands(band_min)
+    # 档位表必须和上面 `_band_for` 用同一份（群聊只到「不对劲」）。原来这里写死
+    # 私有表，于是群里 consent 未启用、好感又没到深入档时，words 会退回私有的
+    # 第一档——器官词就这样从「我内心」那条漏进群聊。
+    ladder = bands(band_min, group=is_group)
     stage = 1 + sum(1 for floor, _s, _w in ladder[1:] if libido >= floor)
     # E1：好感没到「深入」那一档时，只给最浅一档（擦边暧昧），不往深走。
     # 传了 consent 时这条不再作数：能到多深由她自己那侧回答，不再由好感数字代替。
@@ -1958,7 +1971,7 @@ def evaluate(
         and float(initiative_score) >= CCB_INITIATIVE_DEEP
     ):
         stage = len(ladder) + 1
-        words = _INITIATIVE_WORDS
+        words = _GROUP_INITIATIVE_WORDS if is_group else _INITIATIVE_WORDS
     # v3.1.66：她能到多深由她自己那侧定（边界 / 对这个人 / 余韵）。这一条只**收**
     # 不放：cap 只把已有的档位压下来，不会把没资格开的那一档放开。
     if consent is not None:
@@ -1968,7 +1981,7 @@ def evaluate(
             if stage <= len(ladder):
                 words = ladder[stage - 1][2]
             else:
-                words = _INITIATIVE_WORDS
+                words = _GROUP_INITIATIVE_WORDS if is_group else _INITIATIVE_WORDS
     # v2.28.11：她自己主导时，措辞换成「主语是她」的那一套。
     # 仍然是念头（想自己来 / 不想再等了），不是指令，也不写动作。
     _lead = str(lead or "auto")
@@ -1976,7 +1989,7 @@ def evaluate(
         _lead == "auto" and float(dominance_score) >= CCB_DOMINANCE_ACTIVE
     )
     if active and stage >= 2:
-        words = _ACTIVE_WORDS
+        words = _GROUP_ACTIVE_WORDS if is_group else _ACTIVE_WORDS
     return score, words[index % len(words)], stage
 
 # ─── 「这件事到底发生过没有」：独立于状态机 ────────────────────────

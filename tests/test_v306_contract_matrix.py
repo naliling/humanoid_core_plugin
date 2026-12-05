@@ -46,6 +46,10 @@ from humanoid.link import (
     social_data_dir,
 )
 
+from datetime import datetime
+
+from tests.fakes import FrozenClock
+
 from .test_link import Harness
 from .test_v2287_ccb_visible import _core, _mood, _ready
 
@@ -260,6 +264,9 @@ class FacadeClockMatrixTest(unittest.TestCase):
 
     def test_naive_clock_reports_unknown_offset(self):
         core = _core(True)
+        # 共享夹具的钟带她的时区（那是日键测试需要的）；这个用例要的正好相反：
+        # 钟本身不知道时区时，偏移必须报 null + unknown，而不是落成宿主偏移。
+        core.clock = FrozenClock(datetime(2026, 9, 26, 23, 0))
         got = _facade(core).clock("bot1")
         self.assertIsNone(got["utc_offset_minutes"])
         self.assertEqual(got["offset_source"], "unknown")

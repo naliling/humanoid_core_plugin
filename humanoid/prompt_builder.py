@@ -1041,7 +1041,8 @@ class PromptBuilder:
         措辞纪律（与 `emotion.py` 同一套）：只说她此刻处在什么位置，不写器官、
         不写情节、不示范排版、不下指令——它是一句状态，怎么回应由模型自己判断。
 
-        群里返回空串：群里整条 ccb 都是硬闸（收不了场），这里连状态都不给。
+        群里只给表面：她照样有身体状态，只是不点名部位、不提场景与次数——
+        群里能感觉到「她今天有点不对」，但不会让人看出发生了什么。
         ccb 关闭 / 开关关掉 / 人设安全闸 / 男角色也返回空串——前两种是"用户不要"，
         后两种是"这条功能本来就不生效"。
 
@@ -1051,18 +1052,21 @@ class PromptBuilder:
             cfg = self.config
             if not bool(getattr(cfg, "ccb", False)):
                 return ""
-            if is_group:
-                return ""
             if not bool(getattr(cfg, "ccb_presence", True)):
                 return ""
             if not _ccb.allowed_for(cfg, user_id):
                 return ""
-            return self._ccb_presence_text(user_id, cfg)
+            return self._ccb_presence_text(user_id, cfg, group=is_group)
         except Exception:
             return ""
 
-    def _ccb_presence_text(self, user_id: str, cfg: HumanoidConfig) -> str:
-        """`_ccb_presence_line` 的实现：先判硬闸与数据，再按三种状态分派。"""
+    def _ccb_presence_text(
+        self, user_id: str, cfg: HumanoidConfig, *, group: bool = False
+    ) -> str:
+        """`_ccb_presence_line` 的实现：先判硬闸与数据，再按三种状态分派。
+
+        群里走 `_ccb_group_presence`：只说她此刻的状态，不落部位、不落场景。
+        """
         scope = getattr(self._core, "_scope", None)
         if scope is None:
             return ""
@@ -1081,6 +1085,11 @@ class PromptBuilder:
         aftercare_until = _as_number(
             scope.peek_user(user_id, "ccb_aftercare_until", 0.0), 0.0
         )
+        if group:
+            # 群里：状态照常给，但只到「她今天有点不对劲」这一层。
+            return self._ccb_group_presence(
+                profile, stage=stage, aftercare_until=aftercare_until, now=now
+            )
         if stage > 0:
             return self._ccb_scene_presence(user_id, cfg, stage, satisfy, now)
         if aftercare_until > now:
@@ -1148,6 +1157,33 @@ class PromptBuilder:
             cooldown_left=cooldown_left,
             consent=consent,
         )
+
+    def _ccb_group_presence(
+        self,
+        profile: dict,
+        *,
+        stage: float,
+        aftercare_until: float,
+        now: float,
+    ) -> str:
+        """群里的那一句：只有表面，不落部位、不落场景、不落次数。
+
+        她的身体在群里照样走（欲望、余韵、疲惫都算），只是不外露：别人能感觉到
+        「她今天有点不对」，但读不出发生了什么。措辞要能塞进任何话题，不要求
+        上下文配合，也不暗示对方该接什么。
+        """
+        try:
+            if aftercare_until > now:
+                return "身上还有点热，说话都有点懒"
+            if stage > 0:
+                return "有点静不下来，坐不太住"
+            libido = _as_number(profile.get("libido"), 0.0)
+            base_libido = _as_number(profile.get("base_libido"), libido)
+            if libido > 0 and base_libido > 0 and (libido - base_libido) >= 2.0:
+                return "今天有点心浮，注意力不太集中"
+        except Exception:
+            return ""
+        return ""
 
     def _ccb_scene_presence(
         self,
@@ -1251,29 +1287,15 @@ class PromptBuilder:
         elif orientation == "alone":
             bits.append("这会儿更想一个人待着")
         if recovery > 0.0:
-            bits.append("刚收场，还在余韵里（约 " + str(int(recovery // 60)) + " 分钟）")
-        if derived:
-            # v3.1.67：估计出来的上限不许说成「她给过的许可」——她没说过这句话。
-            bits.append(
-                "对这个人还没有明确说法，按相处估她最多到第 " + str(max(1, grant))
-                + " 步（估计，不是她说过的话）"
-            )
-        else:
-            bits.append(
-                {
-                    0: "这个人还没到能近身的位置",
-                    1: "对这个人只是试探着容许",
-                    2: "对这个人已经放得开",
-                    3: "对这个人没有保留",
-                }.get(grant, "对这个人还没定")
-            )
+            bits.append("刚收场，身体还软着")
         if 0 < cap <= 1:
             bits.append("今天最多到擦边暧昧那一步")
-        return (
-            lead + "，她自己那侧：意愿 "
-            + "{:.2f}".format(readiness) + "（0~1，她自己说了算）；"
-            + "；".join(bits)
-        )
+        elif cap <= 2:
+            bits.append("今天不打算走太深")
+        # 不报读数、不写「她自己那侧」这种系统口径：只说她此刻是什么样。
+        if not bits:
+            return lead
+        return lead + "，" + "；".join(bits)
 
     def _ccb_desire_presence(
         self,
@@ -1287,17 +1309,11 @@ class PromptBuilder:
         cooldown_left: float = 0.0,
         consent: object = None,
     ) -> str:
-        """不在场景里那半句：亲近欲在什么位置、离「忍不住」还差多少。
+        """不在场景里那半句：她此刻身上是什么感觉。
 
-        用户要能判断"到没到"，所以必须给**数字**和**相对基线的方向**（只给一个
-        41/50 的话，模型不知道 41 算高还是低）。
-
-        **门槛必须与 `ccb.evaluate` 同源**：能不能进那一步不只是亲近欲，还有好感、
-        好感涨幅、精力、冷却。以前这里只抄了亲近欲那一半，于是会写出「已经到了会
-        忍不住的那条线」，而同一时刻 `evaluate()` 因为好感不够直接返回 None——
-        模型被告知有戏、实际永远进不去，用户看到的就是「场景是个摆件」。
-        现在所有门槛走 `ccb.gate_gaps()`，说的和做的同一个数；有别的门槛没满足时
-        只写「还没到那一步，因为…」，不再宣称她已经忍不住。
+        4.2.0：只说她自己的身体与心思，不报读数、不替门槛做宣判。好感只决定这一
+        场能走多深，不再写「关系还没到那一步」；亲近欲过线越久越容易，也不再要求
+        「这一阵还得涨」。真正还会挡住她的只有精力、冷却和明确拒绝——这些照实说。
         """
         libido = max(0.0, min(50.0, libido))
         if consent is not None:
@@ -1343,34 +1359,25 @@ class PromptBuilder:
             affection_rise=aff_rise,
             affection_deep=aff_deep,
         )
-        lib_gap = gaps["libido_gap"]
-        lib_rise_gap = gaps["libido_rise_gap"]
-        aff_gap = gaps["affection_gap"]
-        aff_rise_gap = gaps["affection_rise_gap"]
         energy_gap = gaps["energy_gap"]
         cd_left = gaps["cooldown_left"]
         diff = libido - base_libido
-        if diff <= -1.0 and lib_gap > 0.0:
-            # 低于基线、又没过门槛：她这会儿确实没那个心思。给一句正面结论，
-            # 比让模型自己从数字里推更不容易读错。
+        if diff <= -1.0 and libido < libido_min:
+            # 低于基线、也确实没到那条低线：她这会儿没那个心思。
             return "她此刻没有那个心思，亲近的念头比平常还淡"
         tails: List[str] = []
-        if lib_gap > 0.0:
-            tails.append("还没到忍不住的那条线")
-        elif lib_rise_gap > 0.0:
-            tails.append("只差没比平常再高一点，还差一点才到忍不住")
-        if aff_gap > 0.0:
-            # 差多远按「离门槛的比例」分两档：数字不给，方向要给。
-            far = aff_gap >= max(1.0, aff_min * 0.5)
-            tails.append("关系还没到那一步，还差得远" if far else "关系还没到那一步，就差一点")
-        elif aff_rise_gap > 0.0:
-            tails.append("这份亲近还没攒够，这一阵涨得还不够")
+        if libido < libido_min:
+            tails.append("还没到会想那件事的程度")
+        elif diff >= 2.0:
+            tails.append("身上有点热，下面也有一点湿")
+        elif diff >= 1.0:
+            tails.append("比平常想要一点")
         if energy_gap > 0.0:
             tails.append("她累坏了，这会儿撑不起一场")
         if cd_left > 0.0:
             tails.append(f"刚收场不久，还要等 {_ccb.duration_text(cd_left)}")
         if not tails:
-            tails.append("已经到了会忍不住的那条线")
+            tails.append("已经到了会自己想的程度")
         if diff >= 1.0:
             lead = "她此刻的欲望：比平常想要"
         elif diff <= -1.0:

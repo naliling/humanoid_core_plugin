@@ -431,7 +431,7 @@ def _content_digest(text: str) -> str:
 
 
 def _idempotency_key(
-    umo: str, payload: str, key: str, occurred_at: float = 0.0
+    umo: str, payload: str, key: str, occurred_at: float = 0.0, *, scope: str = "life"
 ) -> str:
     """幂等键：调用方给了稳定键就用它，否则退回内容摘要。
 
@@ -451,9 +451,10 @@ def _idempotency_key(
         value = 0.0
     if value > 0:
         stamp = f":{int(value)}"
+    head = f"{_text_of(scope) or 'life'}:{umo}"
     if stable:
-        return f"life:{umo}:{stable}{stamp}"
-    return f"life:{umo}:c:{_content_digest(payload)}{stamp}"
+        return f"{head}:{stable}{stamp}"
+    return f"{head}:c:{_content_digest(payload)}{stamp}"
 
 
 async def write_life_event(
@@ -513,5 +514,66 @@ async def write_life_event(
         _note_failure(FAIL_EXCEPTION, f"record_external_memory() 调用失败：{_brief(exc)}")
         return False
     # 写成功同样证明对面此刻是通的：清掉之前读阶段留下的「当前故障」。
+    _note_success()
+    return True
+
+
+async def write_intimacy_event(
+    bridge: Any,
+    uid: str,
+    content: str,
+    *,
+    umo: str = "",
+    key: str = "",
+    occurred_at: float = 0.0,
+    importance: float = 0.6,
+    timeout: float = WRITE_TIMEOUT_SECONDS,
+) -> bool:
+    """把「她和对方之间发生过的事」写进长期记忆；失败只记日志。
+
+    与 `write_life_event` 同一条通道、同一套超时与幂等规则，区别只有三点：
+    标签是 `intimacy`（记忆插件据此把这段和日常流水分开）、前缀说明这是
+    「两个人之间的事」而不是她一个人的生活、默认重要度更高。
+
+    内容必须是**回看时仍然成立的事实**：什么时候、和谁、到哪一步、她当时
+    身体是什么感觉。不写「刚刚」「现在」这类相对时间——记忆是过后才被翻出来的。
+
+    `occurred_at` 是这一场开始的时刻，调用方用它保证「同一场只写一次、下一场
+    另起一条」；重放时时刻不变，对面按幂等键丢弃。
+    """
+    text = _text_of(content)
+    if bridge is None or not text:
+        return False
+    fn = getattr(bridge, "record_external_memory", None)
+    if not callable(fn):
+        _note_failure(
+            FAIL_SIGNATURE, "桥接对象没有可调用的 record_external_memory（接口签名不符）"
+        )
+        return False
+    payload = f"（她和对方之间发生的事）{text}"
+    limit = _clamp_timeout(timeout, WRITE_TIMEOUT_SECONDS)
+    try:
+        await asyncio.wait_for(
+            fn(
+                user_id=str(uid or ""),
+                content=payload,
+                source_plugin=SOURCE_PLUGIN,
+                idempotency_key=_idempotency_key(
+                    umo, payload, key, occurred_at, scope="intimacy"
+                ),
+                importance=float(importance),
+                tags=["intimacy"],
+            ),
+            timeout=limit,
+        )
+    except asyncio.TimeoutError:
+        _note_failure(
+            FAIL_TIMEOUT,
+            f"record_external_memory() 超过 {limit:g}s 未返回，已放弃本次亲密记忆写回",
+        )
+        return False
+    except Exception as exc:
+        _note_failure(FAIL_EXCEPTION, f"record_external_memory() 调用失败：{_brief(exc)}")
+        return False
     _note_success()
     return True

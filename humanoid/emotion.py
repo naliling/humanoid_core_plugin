@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 from . import ccb as _ccb
+from . import body_sense as _body_sense
 from . import state_snapshot as _snap
 # 情绪记忆的有效期只有一份（审核 F10）：以前 7 天只写在 mood 的写入侧剪枝里，
 # 读取侧（_memory_note）不判时间，「7 天有效期」实际变成「下次再记一笔时才生效」。
@@ -830,6 +831,14 @@ class EmotionLayer:
             self._core._scope.mark_dirty()
             consent = _ccb.CONSENT_NONE
         active_consent = consent == _ccb.CONSENT_ACTIVE
+        # 群聊里只到「表情」为止：念头可以有（欲望照常算、语气会受影响），
+        # 但不在群里开场景、不走同意流程、不写账。词表本身也已经换成只到
+        # 「有点不对劲」的版本，器官与湿/胀这类只在私聊出现。
+        if is_group:
+            if res is None:
+                return None
+            _gscore, _gtext, _gstage = res
+            return _gscore, _gtext
         if active_consent and float(user_state.get("ccb_stage", 0.0) or 0.0) <= 0 and _ccb._recent_stamp(user_state.get("ccb_candidate_at"), moment, _ccb.CCB_CONSENT_TIMEOUT_SECONDS):
             try:
                 res = (float(user_state.get("ccb_consent_score", 0.0) or 0.0), str(user_state.get("ccb_consent_line", "") or ""), int(float(user_state.get("ccb_consent_stage", 1.0) or 1.0)))
@@ -897,6 +906,9 @@ class EmotionLayer:
             # 由 `_with_scene_note` 在开头 15 分钟内带上；过期就不再提。
             user_state["ccb_bg"] = self._schedule_bg_line(moment)
             user_state["ccb_bg_at"] = float(moment)
+            # 这一场是什么时候开始的：记忆的幂等键与「啥时候做过」都取它。
+            # 每轮推进都写 ccb_gate_at（冷却锚点），不能拿它当入场时刻。
+            user_state["ccb_enter_at"] = float(moment)
             # F5：当日次数 = 今天开了几场（进场时 +1），不是「推进了几格」。
             # 原来每推进一格 +1，而一场要 4 格——面板上的「今天 3 次」其实是
             # 「推进了 3 格」，也就是同一次事情还没做完就已经记了 3 次。
@@ -934,6 +946,10 @@ class EmotionLayer:
             except Exception:
                 pass
             # 。
+            # 记忆：这一场是真实发生过的，不能只在状态数值里留个痕迹。
+            # 必须在归零**之前**读体感——`collect()` 靠 stage/pose/site 翻词，
+            # 先归零就只剩时间与阶段名，身体感受会整段丢掉。
+            self._queue_intimacy_memory(user_state, user_id, moment, stage)
             # 场景态归零、姿势与位置作废；`ccb_satisfy` 保留——它是"上头"，
             # 由按天回落处理，不是场景状态。余韵窗单开一段。
             user_state["ccb_stage"] = 0.0
@@ -950,6 +966,59 @@ class EmotionLayer:
         # 于是进场那一轮读到的还是 stage=0（整段不出），之后每轮读到的是**上一轮**
         # 的满足度（注入说"沉醉"、状态里已经是"临界"）。实测对不上，S3。
         return score, self._scene_text(text, user_state, moment, user_id, _cfg)
+
+    def _queue_intimacy_memory(
+        self,
+        user_state: Dict[str, Any],
+        user_id: str,
+        moment: float,
+        stage: int,
+    ) -> None:
+        """把这一场写进「待写记忆」队列；任何一步取不到都不影响收场。
+
+        写的是**发生过的事**，不是数值：什么时候、和谁、到了哪一步、她身体
+        当时是什么感觉。这些细节下一轮就会被状态机冲掉，只有记忆留得住。
+        """
+        try:
+            when = _clock_local(moment, self._tz()).strftime("%Y-%m-%d %H:%M")
+        except Exception:
+            when = ""
+        try:
+            name = _ccb.PHASE_NAMES[int(stage)]
+        except (IndexError, TypeError, ValueError):
+            name = ""
+        body = ""
+        try:
+            sense = _body_sense.collect(self._core, user_id, moment)
+            bits = _body_sense.feelings(sense, limit=4)
+            body = "；".join(str(bit).strip() for bit in bits if str(bit).strip())
+        except Exception:
+            body = ""
+        head = f"{when}，和你发生过一次亲密的事" if when else "和你发生过一次亲密的事"
+        if name:
+            head += f"，走到「{name}」才收场"
+        else:
+            head += "，一直到最后才收场"
+        content = head + "。"
+        if body:
+            content += f"她当时身体的感觉：{body}。"
+        try:
+            entered = float(
+                user_state.get("ccb_enter_at")
+                or user_state.get("ccb_gate_at")
+                or moment
+            )
+        except (TypeError, ValueError):
+            entered = float(moment)
+        try:
+            self._core.queue_intimacy_memory(
+                user_id,
+                content,
+                key=f"ccb:{int(entered)}",
+                occurred_at=entered,
+            )
+        except Exception:
+            pass
 
     def _scene_text(self, text: str, user_state: Dict[str, Any], moment: float,
                     user_id: str, cfg: Any) -> str:

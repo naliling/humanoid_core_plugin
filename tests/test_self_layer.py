@@ -505,9 +505,10 @@ class CcbConsentTest(unittest.TestCase):
         self.assertIsNotNone(result, "门槛由她自己那侧决定，不再看 38/50 那几条线")
         self.assertEqual(result[2], 1, "她给的 cap=1 时不许越级")
 
-    def test_without_consent_behaviour_is_unchanged(self):
-        self.assertIsNone(ccb.evaluate(**self._ok(libido=37.9)))
-        self.assertIsNotNone(ccb.evaluate(**self._ok()))
+    def test_without_consent_the_floor_is_thirty(self):
+        """4.2.0：亲近欲的绝对线是 30，不再要求「比基线涨 4 点」。"""
+        self.assertIsNone(ccb.evaluate(**self._ok(libido=29.9)))
+        self.assertIsNotNone(ccb.evaluate(**self._ok(libido=30.0)))
 
     def test_real_private_life_drives_the_gate(self):
         """v3.1.67 端到端：好感 30 + 身体正热 → 她想，能进但只到第一档；

@@ -1,17 +1,14 @@
-"""v3.0.2：ccb 常驻那句必须和真正拦门的门槛说同一套话。
+"""v3.0.2 / 4.2.0：注入只报她自己的身体与心思，不再替门槛做宣判。
 
-用户原话（m01896 / m01915）：「ccb 场景的使用要真的能用上（与好感方面），不要成为
-一个功能摆件」。审计发现注入层那句「她此刻的欲望」只抄了亲近欲门槛，好感、好感涨幅、
-精力、冷却一个都没算：好感 35 的人也会被告知「已经到了会忍不住的那条线」，而同一时刻
-`ccb.evaluate()` 因为好感不够直接返回 None——写着有戏、实际永远进不去，这就是
-「摆件」的由来。
+旧版注入抄了一堆数值门槛，写好感的、写涨幅的、写「还差多少才到忍不住」的——
+把「她能不能想」说成一条配置线。4.2.0 起：好感只决定这一场能走多深，亲近欲是
+连续状态，门槛只留绝对线、精力、冷却这些真会挡住她的事。
 
-这一版抽了 `ccb.gate_gaps()` 做**唯一**的数值门槛定义，`_values_hold()`（真拦门的）、
-`scene_status()`（/亲密状态 面板）和注入层那句共用它。测试盯三件事：
+测试盯三件事：
 
-* 有别的门槛没过时，绝不能宣称「已经到了会忍不住」；
-* `gate_gaps()` 与 `_values_hold()` 逐格等价，不许再长出第二份判定；
-* 说「忍不住」时 `ccb.evaluate()` 必须真放行——说的和做的是同一个数。
+* 好感低或涨幅不够时，注入照常说她此刻想要，不许再写「关系还没到那一步」；
+* `gate_gaps()` 与 `_values_hold()` 仍然同源（`_values_hold` 只看亲近欲绝对线）；
+* 说「已经到了会自己想的程度」时，`ccb.evaluate()` 必须真放行。
 """
 
 from __future__ import annotations
@@ -82,7 +79,7 @@ def _evaluate(
     )
 
 
-CLAIM = "已经到了会忍不住"
+CLAIM = "已经到了会自己想的程度"
 
 
 class GateGapsAreTheSingleSource(unittest.TestCase):
@@ -110,7 +107,8 @@ class GateGapsAreTheSingleSource(unittest.TestCase):
                             libido=lib,
                             base_libido=base_lib,
                         )
-                        expect = all(gaps[key] <= 0.0 for key in self._KEYS)
+                        # 4.2.0：只有亲近欲绝对线还拦门；好感与两种涨幅只影响深度。
+                        expect = gaps["libido_gap"] <= 0.0
                         if hold != expect:
                             bad.append((aff, base_aff, lib, base_lib, hold, gaps))
         self.assertEqual(bad, [], f"gate_gaps 与 _values_hold 走歪了：{bad[:3]}")
@@ -131,11 +129,12 @@ class GateGapsAreTheSingleSource(unittest.TestCase):
 class DesiredButNotYet(unittest.TestCase):
     """别的门槛没过时，这句只说「还没到，因为…」，不许说到了。"""
 
-    def test_low_affection_does_not_claim_she_is_about_to_lose_it(self):
+    def test_low_affection_still_says_she_is_wanting(self):
+        # 好感 35/35 只说明这一场走不深，不说明她没那个心思。
         text = _desire(_conf(), affection=35.0, base_affection=35.0)
         self.assertNotIn(CLAIM, text, text)
-        self.assertIn("她此刻的欲望", text)
-        self.assertIn("关系还没到那一步", text, text)
+        self.assertIn("她此刻的欲望：比平常想要", text)
+        self.assertNotIn("关系还没到那一步", text)
         self.assertNotRegex(text, r"\d+/\d+")
 
     def test_low_energy_says_so(self):
@@ -150,15 +149,17 @@ class DesiredButNotYet(unittest.TestCase):
         self.assertIn("刚收场不久", text, text)
         self.assertIn("还要等", text, text)
 
-    def test_affection_rise_shortfall_says_so(self):
+    def test_affection_rise_no_longer_appears(self):
+        # 涨幅不再是闸，也不再是一句解释；身体与心思照说。
         text = _desire(_conf(), affection=52.0, base_affection=48.0)
         self.assertNotIn(CLAIM, text, text)
-        self.assertIn("这份亲近还没攒够", text, text)
+        self.assertNotIn("这份亲近还没攒够", text, text)
+        self.assertIn("她此刻的欲望", text, text)
 
-    def test_every_gate_met_still_says_she_is_wanting(self):
-        # 好感 92 已在深入档、亲近欲 41/34 过 38/Δ4：方向留着，读数不给。
-        text = _desire(_conf())
-        self.assertIn("她此刻的欲望：比平常想要", text, text)
+    def test_when_she_is_already_there_it_says_so(self):
+        # 38/38：过了绝对线、也没有「比平常想要」的方向，只报结论。
+        text = _desire(_conf(), libido=38.0, base_libido=38.0)
+        self.assertIn("她此刻的欲望", text, text)
         self.assertNotRegex(text, r"\d+/\d+")
         self.assertIn(CLAIM, text, text)
 
@@ -215,7 +216,8 @@ class PresenceLineWiring(unittest.TestCase):
         _mood(core)
         text = core.build_injection("u1")
         self.assertIn("我此刻的欲望：比平常想要", text)
-        self.assertIn("我自己那侧：意愿", text)
+        self.assertNotIn("我自己那侧", text, "不再把意愿读数写进注入")
+        self.assertNotIn("意愿 0.", text)
         self.assertNotIn(CLAIM, text)
 
 

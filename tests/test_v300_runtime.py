@@ -804,6 +804,7 @@ class ContractPathsTest(unittest.TestCase):
             "weather": ("weather",),
             "holiday": ("holiday",),
             "persona": ("persona",),
+            "self_view": ("self_view",),
         }
         for name in CONTRACT_CAPABILITIES:
             path = mapping.get(name, (name,))
@@ -824,6 +825,7 @@ class ContractPathsTest(unittest.TestCase):
             "wake": ("wake",),
             "identity": ("her",),
             "user": ("user",),
+            "self_view": ("self_view",),
         }
         for name in CAPABILITIES:
             method = methods.get(name, name)

@@ -1,10 +1,8 @@
-"""P1 体感层：把身体参数翻成感觉，并守住「不写器官名 / 不写读数 / 不写档位名」。
+"""P1 体感层：把身体参数翻成感觉，并守住「不写读数 / 不写档位名 / 不写临床解剖名」。
 
-用户原话（m03902）：「亲密体感要写，但不要说得太直接」。所以这一层只做两件事：
-
-* 把 ccb 里已经存着的标量（阶段 / 满足度 / 姿势 / 位置 / 估算深度 / 上限 /
-  敏感度 / 体力 / 关系阶段）翻成身体能感觉到的话；
-* 一条读数、一个档位名、一个器官名都不许出现——那是面板与门面的语言。
+4.2.0 起这一层的边界变了：她自己的身体部位要能说出来（小腹 / 下面 / 外阴 /
+穴口 / 肉穴 / 小穴），但临床解剖名、读数、档位名与动作指令仍然不许出现——
+那些是面板、病历与指令的语言，不是她在说话。
 
 这里的用例分两类。**翻词表**：直接构造 `Sense` 打边界，不搭 core；**读路径**：
 用真的 core 确认 `collect()` 纯读（不建档、不落盘），以及「拿不到就不说话」。
@@ -21,11 +19,12 @@ from humanoid.config import HumanoidConfig
 
 from .test_v2287_ccb_presence import _core, _in_scene, _mood, _state
 
-#: 器官名一个都不许出现（用户明确要求「不要太直接」，本层只到非解剖部位）。
-BANNED_ORGANS = (
-    "肉穴", "后庭", "肉棒", "阴茎", "阴道", "子宫", "龟头", "乳头", "阴蒂",
-    "前列腺", "乳房",
+#: 临床解剖名不许出现：她只会说自己的身体，不会说病历。
+BANNED_CLINICAL = (
+    "阴道", "阴茎", "龟头", "子宫", "阴蒂", "前列腺", "乳房", "射精", "内射",
 )
+#: 她自己的部位（4.2.0 起允许）：至少要能说出其中一个，不能退回到含糊其辞。
+HER_OWN_PARTS = ("小腹", "下面", "外阴", "穴口", "肉穴", "小穴")
 #: 读数、百分比、cm 都不进注入：模型会把它们当绩效指标去解释。
 BANNED_NUMBERS = re.compile(r"[0-9０-９]|cm|厘米")
 #: 状态机的档位名（面板用）不许漏进感觉层。
@@ -250,7 +249,7 @@ class CycleLineTest(unittest.TestCase):
 
 
 class NoLeakGuardTest(unittest.TestCase):
-    """三条边界：器官名、读数、档位名，一个都不许出现在任何一句里。"""
+    """边界：临床解剖名、读数、档位名、动作指令不许出现；她自己的部位可以出现。"""
 
     def _all_phrases(self):
         out = []
@@ -278,12 +277,18 @@ class NoLeakGuardTest(unittest.TestCase):
             out.append(body_sense.cycle_line(core))
         return [text for text in out if text]
 
-    def test_no_organ_words(self):
+    def test_no_clinical_anatomy(self):
         bad = [
             text for text in self._all_phrases()
-            if any(word in text for word in BANNED_ORGANS)
+            if any(word in text for word in BANNED_CLINICAL)
         ]
         self.assertEqual(bad, [])
+
+    def test_her_own_body_may_be_named(self):
+        """不能为了「不直接」退回含糊：场景句里必须出现她自己的部位。"""
+        phrases = self._all_phrases()
+        hits = [text for text in phrases if any(w in text for w in HER_OWN_PARTS)]
+        self.assertTrue(hits, "体感层没有说出任何身体部位")
 
     def test_no_numbers_or_units(self):
         bad = [text for text in self._all_phrases() if BANNED_NUMBERS.search(text)]

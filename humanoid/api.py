@@ -68,6 +68,8 @@ API_VERSION = 3
 CAPABILITIES = (
     "brief", "clock", "events", "fingerprint", "dreams", "wake", "intimacy",
     "identity", "user", "psyche",
+    # v4.3.0：她对自己的说法（稳定自我认知/目标/当前专注），只含角色级材料。
+    "self_view",
 )
 
 
@@ -394,6 +396,11 @@ class CoreFacade:
                 "routine": self._routine(contract),
                 "persona_framing": self._framing(core, char_name, user_name),
                 "self_state": self._self_state(core, contract, body, wake),
+                # v4.3.0：她对自己的说法（只读、角色级）。契约里没有就是空 dict。
+                "self_view": (
+                    contract.get("self_view")
+                    if isinstance(contract.get("self_view"), dict) else {}
+                ),
                 "day": {
                     "doing": _s(day.get("doing")),
                     "done": [_s(x) for x in (day.get("done") or []) if _s(x)],

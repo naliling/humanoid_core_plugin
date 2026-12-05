@@ -207,6 +207,14 @@ class HumanoidCoreInstance:
         # 后台任务表与启动标志必须在**任何可能走到 `_spawn_background` 的构造步骤之前**
         # 就位：日程服务拿的就是这个绑定方法，构造链里已经有几条路径会调它。
         self._tasks: set[asyncio.Task] = set()
+        # v4.2.0：亲密记忆的待写队列。写库要等记忆桥接可用，而收场发生在
+        # 情绪读路径上（不能在那里 await 跨插件 IO）——这里只入队，真正的
+        # 写回由主插件在已注册的请求钩子里做，失败就留在队里下一条消息再补。
+        self._intimacy_memory_queue: list[dict[str, Any]] = []
+        self._intimacy_memory_warned = False
+        # 补写钩子：写库要跨插件（记忆桥在 main 层），Core 自己只提供时机。
+        # 由 main 在启动时注册；None = 没人接，队列照旧落盘等请求钩子。
+        self._intimacy_flusher: Optional[Callable[..., Any]] = None
         self._started = False
         self._rebasing = False
         self._fetch_json = fetch_json
@@ -221,6 +229,8 @@ class HumanoidCoreInstance:
 
         self._scope = RoleScope(state_store.data, role_id, state_store.mark_dirty)
         self._scope.set_mark_dirty(state_store.mark_dirty)
+        # 队列落盘（v4.3.0）：重启 / 崩溃后仍能补写；以前只活在进程里。
+        self._load_intimacy_queue()
 
         # 时区按角色分离：这个 bot 单独设过城市就用它自己的，没设过才用全局配置。
         # 两个机器人各改各的，互不影响。
@@ -1599,7 +1609,10 @@ class HumanoidCoreInstance:
         if store is None:
             return []
         try:
-            rows = store.read(limit=limit, kinds=kinds, include_private=True)
+            # 只读层 A（public_only）：角色级反思不能读私人对话。以前是
+            # `include_private=True` 且不传 who，模型能看到所有人的私事，
+            # 写出的 statement 却注入给所有人（v4.3.0，报告 P0）。
+            rows = store.read(limit=limit, kinds=kinds, public_only=True)
         except Exception:
             return []
         out = []
@@ -1647,6 +1660,26 @@ class HumanoidCoreInstance:
             kind, context, chosen,
             options=picked, reason=reason, expected=expected, now=now,
         )
+        if item is not None:
+            # 她自己做的选择也进层 A（角色级、无 who）：这是「她自己的生活」
+            # 里最硬的一种材料——决定是她下的，理由是她给的。
+            exp = getattr(self, "experience_store", None)
+            if exp is not None:
+                try:
+                    what = "她决定：" + str(chosen or "")[:80]
+                    if reason:
+                        what += "（因为" + str(reason)[:40] + "）"
+                    exp.add(
+                        _experience.KIND_CHANGE,
+                        what,
+                        who="",
+                        source=_experience.SRC_DECISION,
+                        private=False,
+                        now=now,
+                    )
+                except Exception as exc:
+                    if self._log:
+                        self._log.debug(f"{LOG_PREFIX} 决策进层 A 失败: {exc}")
         return item is not None
 
     def decisions_panel(self, *, limit: int = 10) -> str:
@@ -1929,12 +1962,23 @@ class HumanoidCoreInstance:
                 said = (user_text or "").strip()
                 reply = (her_reply or "").strip()
                 if len(said) >= 12 or len(reply) >= 40:
+                    # 层 B：这一轮的原话，只服务这个人。
                     store.add(
                         _experience.KIND_ACTUAL,
                         "他：" + said[:60] + "／她：" + reply[:80],
                         who=str(user_id or ""),
                         source=_experience.SRC_CHAT,
                         private=True,
+                    )
+                # 层 A：只关于她自己的那一句（无 who、非私人）。反思只读层 A。
+                own = _experience.self_layer_text(reply, said)
+                if own:
+                    store.add(
+                        _experience.KIND_ACTUAL,
+                        own,
+                        who="",
+                        source=_experience.SRC_CHAT,
+                        private=False,
                     )
             except Exception as exc:
                 self._log.debug(f"{LOG_PREFIX} 经历记录失败，本轮跳过: {exc}")
@@ -2231,6 +2275,16 @@ class HumanoidCoreInstance:
             # 没有这两键时，其余键都没变 → 直接 return previous，社交层就永远读不到
             # 卡，而且不报错。
             "opportunities", "materials",
+            # v4.0.0 新增的日程成色块（来源 llm/template、闸门计数、是否够格当由头）。
+            # 与上面同一个道理：漏在这里的话，旧 state 里那份没有 schedule 的契约会一直
+            # 命中「其余键都没变 → return previous」，新块永远写不进去，而且不报错。
+            "schedule",
+            # v4.1.0 新增的亲密功能开关与门槛块。同样是新键：不列在这里，旧 state
+            # 会一直认为「其余键都没变」而 return previous，社交层永远读不到 ccb。
+            "ccb",
+            # v4.3.0 新增的角色级自我认知块。同一个坑：不列进来，旧 state 里没有
+            # self_view 时其余键都没变 → return previous，社交层永远读不到她的自我。
+            "self_view",
         )
         try:
             if isinstance(previous, dict) and all(previous.get(key) == contract.get(key) for key in keys):
@@ -2759,6 +2813,113 @@ class HumanoidCoreInstance:
             except Exception as exc:
                 if self._log:
                     self._log.debug(f"{LOG_PREFIX} 欲望回落失败: {exc}")
+
+    # -------------------- 亲密记忆待写队列 --------------------
+    # 上限 200：一次请求最多补写 2 条（见 main.INTIMACY_WRITE_BATCH_MAX），但队列
+    # 本身要能扛过一段没人说话的时间——收场之后往往正好没人再来，队列一丢，
+    # 「她和他在那一场里做过」就永远进不了记忆（报告 P1）。
+    INTIMACY_MEMORY_QUEUE_MAX = 200
+
+    def queue_intimacy_memory(
+        self,
+        user_id: str,
+        content: str,
+        *,
+        umo: str = "",
+        key: str = "",
+        occurred_at: float = 0.0,
+        importance: float = 0.6,
+    ) -> None:
+        """把「这一场发生过」放进待写队列；同一场（key 相同）只留一条。
+
+        为什么不在收场处直接 await 写库：那一层在情绪读路径上，被每条消息、
+        每次重放调用；跨插件写回一旦卡住，回复也跟着卡。队列把「记录事实」
+        与「忍受对面超时」拆开，失败也不丢——下一轮注入时还会再试。
+
+        队列落盘（v4.3.0）：存在 `roles[role]["self"]["intimacy_pending"]`，
+        重启 / 崩溃后仍然补写。重放安全靠幂等键：写成功后才 `drop` 并从盘上删掉，
+        万一崩在两者之间，重启重放一次也只会被对面的幂等键挡掉，不会变成两条。
+        """
+        text = str(content or "").strip()
+        if not text or not user_id:
+            return
+        stamp = str(key or "")
+        if not stamp:
+            # 没有稳定键就不入队：内容摘要会把「相似但不同场」的两场并成一条。
+            if not self._intimacy_memory_warned and self._log:
+                self._intimacy_memory_warned = True
+                self._log.warning(f"{LOG_PREFIX} 亲密记忆缺少稳定键，本轮不记录")
+            return
+        try:
+            moment = float(occurred_at or 0.0)
+        except (TypeError, ValueError):
+            moment = 0.0
+        item = {
+            "user_id": str(user_id),
+            "content": text,
+            "umo": str(umo or self._scope.get_self("last_umo", "") or ""),
+            "key": stamp,
+            "occurred_at": moment,
+            "importance": float(importance),
+        }
+        # 同一场重复调用（一条消息触发多次读路径）只保留一条，位置更新到最后。
+        self._intimacy_memory_queue = [
+            old for old in self._intimacy_memory_queue
+            if not (old.get("user_id") == item["user_id"] and old.get("key") == item["key"])
+        ]
+        self._intimacy_memory_queue.append(item)
+        overflow = len(self._intimacy_memory_queue) - self.INTIMACY_MEMORY_QUEUE_MAX
+        if overflow > 0:
+            self._intimacy_memory_queue = self._intimacy_memory_queue[overflow:]
+        self._save_intimacy_queue()
+
+    def peek_intimacy_memory(self) -> Optional[dict]:
+        """看队首那条（不弹出）：写成功才 drop，失败留在原处。"""
+        return self._intimacy_memory_queue[0] if self._intimacy_memory_queue else None
+
+    def drop_intimacy_memory(self, item: dict) -> None:
+        """写成功之后移除；按对象身份比对，避免误删同键的新条目。"""
+        if not self._intimacy_memory_queue:
+            return
+        if self._intimacy_memory_queue[0] is item:
+            self._intimacy_memory_queue.pop(0)
+        else:
+            self._intimacy_memory_queue = [
+                row for row in self._intimacy_memory_queue if row is not item
+            ]
+        self._save_intimacy_queue()
+
+    def set_intimacy_flusher(self, flusher: Optional[Callable[..., Any]]) -> None:
+        """注册「把待写队列真正写进记忆库」的回调（main 层提供，可 await）。"""
+        self._intimacy_flusher = flusher
+
+    def _load_intimacy_queue(self) -> None:
+        """从角色 self 区恢复待写队列（v4.3.0）。
+
+        单独成一个方法是为了能被「重启」测试直接调用：构造里只是调它一次，
+        恢复规则（只留 dict、按上限截断）不依赖其它字段。
+        """
+        scope = getattr(self, "_scope", None)
+        if scope is None:
+            return
+        try:
+            pending = scope.get_self("intimacy_pending", [])
+        except Exception:
+            return
+        if isinstance(pending, list):
+            self._intimacy_memory_queue = [
+                row for row in pending if isinstance(row, dict)
+            ][-self.INTIMACY_MEMORY_QUEUE_MAX:]
+
+    def _save_intimacy_queue(self) -> None:
+        """队列落盘。失败只记日志：下一次入队/出队会再试。"""
+        try:
+            self._scope.set_self(
+                "intimacy_pending", list(self._intimacy_memory_queue)
+            )
+        except Exception as exc:
+            if self._log:
+                self._log.debug(f"{LOG_PREFIX} 亲密记忆队列落盘失败: {exc}")
 
     def _cfg_num(self, name: str, default: float) -> float:
         """读一个数值配置；缺失 / None / 坏值退回默认值。
@@ -3772,6 +3933,33 @@ class HumanoidCoreInstance:
                     self._log.info(
                         f"{LOG_PREFIX} 角色 {self.role_id} 清理了 {pruned} 个过期用户的情绪数据"
                     )
+                # 情绪要真的随时间退下去（v4.1.0）。此前 decay_all 只有定义、没有任何
+                # 周期调用：只在读某个人时才顺手衰减一下（api/on_message 路径），于是
+                # 「我今天心情不好」能一整天不落下来——没人来看她，情绪就冻在那里。
+                # 挂在这个每小时跑一次的维护循环里，理由：
+                #   1) 不新起后台任务，stop() 的取消名单不用改；
+                #   2) 衰减本身按「距上次衰减的时间」算，一小时一次的粒度足够平滑；
+                #   3) mood_enabled 关掉时 decay_all 直接返回 0，不会白遍历。
+                # 失败只记日志：清理和衰减都不该让维护循环死掉（它一死，过期数据也
+                # 不再清理，state.json 会一路涨）。
+                # 亲密记忆补写（v4.3.0）：收场之后往往正是没人再说话的时候，请求钩子
+                # 不会跑；队列已落盘，这里每小时推一次，失败留队下一轮再试。
+                if self._intimacy_flusher is not None and self._intimacy_memory_queue:
+                    try:
+                        await self._intimacy_flusher(self)
+                    except Exception as exc:
+                        self._log.debug(
+                            f"{LOG_PREFIX} 亲密记忆补写失败，留队下一轮: {exc}"
+                        )
+                try:
+                    decayed = self.mood.decay_all()
+                except Exception as exc:
+                    self._log.warning(f"{LOG_PREFIX} 情绪衰减失败: {exc}")
+                else:
+                    if decayed:
+                        self._log.debug(
+                            f"{LOG_PREFIX} 角色 {self.role_id} {decayed} 个用户的情绪随时间回落"
+                        )
             except Exception as exc:
                 self._log.warning(f"{LOG_PREFIX} 过期数据清理失败: {exc}")
             try:

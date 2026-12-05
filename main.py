@@ -1620,6 +1620,9 @@ class HumanoidCore(Star):
         # 这一次「过程结束」被看见的时刻（按角色）：它进幂等键，所以同一件事在额度/
         # 退避/失败重试之间必须保持不变，写成功后才清（见 _write_finished_process）。
         self._life_event_seen_at: dict[str, float] = {}
+        # 亲密记忆：每个角色最近一次写失败的时刻。与生活事件的退避分开记，
+        # 否则一条写失败会把两类写回一起挡住。
+        self._intimacy_write_failed_at: dict[str, float] = {}
         # 兄弟 bot 互聊护栏：同平台另一个 bot 可以聊，但同一对角色在窗口内最多连续
         # 放行 N 次；真人一开口清零（见 `humanoid/sibling_chat.py`）。窗口与次数以前
         # 是硬编码 600 秒 / 3 次，部署里改不了，现在走配置。
@@ -1752,6 +1755,11 @@ class HumanoidCore(Star):
             await self.role_manager.start()
             for core in self.role_manager.get_all():
                 core.schedule.current_slots()
+                # 亲密记忆补写挂到 Core 的每小时维护循环（v4.3.0）：只在请求钩子里
+                # flush 的话，收场后没人再发消息，那条记忆就永远写不进去。
+                _register = getattr(core, "set_intimacy_flusher", None)
+                if callable(_register):
+                    _register(self._flush_intimacy_memory)
             self._refresh_known_roles()
         except Exception as exc:
             logger.warning(f"{LOG_PREFIX} 初始化失败，回滚已启动的资源: {exc}", exc_info=True)
@@ -3045,6 +3053,60 @@ class HumanoidCore(Star):
     # 写失败后的退避：记忆插件不在/超时的时候，每条消息都再试一次既没用又会刷日志。
     LIFE_WRITE_RETRY_BACKOFF = 60.0
 
+    # 亲密记忆写失败后的退避（秒）：与生活事件同量级，但分开记。
+    INTIMACY_WRITE_RETRY_BACKOFF = 60.0
+    # 一次请求最多补写几条：每条最多等 1 秒，排队 8 条也不能让一条普通消息
+    # 卡 8 秒。剩下的留给后续消息，顺序不变。
+    INTIMACY_WRITE_BATCH_MAX = 2
+
+    async def _flush_intimacy_memory(self, core) -> None:
+        """把 Core 收场时排队的亲密记忆写进长期记忆库。
+
+        只在**已注册的请求钩子**里调用：写回是跨插件 await，不能放在情绪读路径上
+        （那里每条消息、每次重放都会走）。失败不丢条目——留在队里，退避过后由
+        下一条消息补写；同一条按 Core 给的幂等键不会重复入库。
+        """
+        try:
+            pending = core.peek_intimacy_memory()
+        except Exception:
+            return
+        if pending is None:
+            return
+        bridge = self._memory_bridge()
+        if bridge is None:
+            return
+        role_id = str(getattr(core, "role_id", "") or "")
+        now = time.time()
+        if now - self._intimacy_write_failed_at.get(role_id, 0.0) < self.INTIMACY_WRITE_RETRY_BACKOFF:
+            return
+        try:
+            limit = max(1, int(getattr(core, "INTIMACY_MEMORY_QUEUE_MAX", 8)))
+        except Exception:
+            limit = 8
+        limit = min(limit, self.INTIMACY_WRITE_BATCH_MAX)
+        for _ in range(limit):
+            item = core.peek_intimacy_memory()
+            if not item:
+                return
+            try:
+                wrote = await memory_link.write_intimacy_event(
+                    bridge,
+                    str(item.get("user_id", "")),
+                    str(item.get("content", "")),
+                    umo=str(item.get("umo", "")),
+                    key=str(item.get("key", "")),
+                    occurred_at=float(item.get("occurred_at", 0.0) or 0.0),
+                    importance=float(item.get("importance", 0.6) or 0.6),
+                    timeout=self._memory_timeout(memory_link.WRITE_TIMEOUT_SECONDS),
+                )
+            except Exception as exc:
+                logger.debug(f"{LOG_PREFIX} 亲密记忆写回失败: {exc}")
+                wrote = False
+            if not wrote:
+                self._intimacy_write_failed_at[role_id] = now
+                return
+            core.drop_intimacy_memory(item)
+
     async def _write_finished_process(self, core, umo: str, user_id: str) -> None:
         """她做完一件事之后，往长期记忆里补一条。
 
@@ -3218,11 +3280,14 @@ class HumanoidCore(Star):
         except Exception as exc:
             logger.debug(f"{LOG_PREFIX} 兄弟 bot 配额判断失败，按放行处理: {exc}")
 
+    @filter.on_llm_request(priority=5)
     async def inject_context(self, event: AstrMessageEvent, req: ProviderRequest):
-        """Legacy request-context builder retained for explicit compatibility tests only.
+        """把「此刻的她」放进这一轮模型的输入。
 
-        This method is intentionally unregistered and has no runtime caller. Do not wire it
-        into ordinary requests; generated replies must pass through unchanged.
+        v3.1.54 曾把普通请求注入整体撤下，身体、日程、自我认知一起退出上下文，
+        回复确实不再被改写，但她也真的「看不见自己」。v4.2.0 恢复注入，同时守住
+        当时真正该守的那条边界：**只读请求、不改写回复**——输出原文仍由响应钩子
+        原样放过，边界由 tests/test_v3154_output_boundary.py 钉住。
         """
         try:
             is_group = not _is_private_chat(event)
@@ -3234,8 +3299,7 @@ class HumanoidCore(Star):
                 return
             user_id = self._sender(event)
             text = (getattr(event, "message_str", "") or "").strip()
-            # Legacy helper is not registered. Runtime sibling quota is enforced by
-            # This compatibility method has no registered request hook.
+            # 兄弟 bot 互聊的额度闸：挡下这一轮，不写回复、不改写别人的输出。
             if user_id and user_id in self._known_role_ids(exclude=role_id):
                 if not self._sibling_chat_allowed(role_id, user_id, event):
                     stopper = getattr(event, "stop_event", None)
@@ -3354,6 +3418,9 @@ class HumanoidCore(Star):
             await self._write_finished_process(
                 core, str(getattr(event, "unified_msg_origin", "") or ""), user_id
             )
+            # 亲密记忆：Core 收场时只入队，这里负责真的写进记忆库；写不进去
+            # 就留着，下一条消息到了再补（与生活事件共用同一条桥接与退避）。
+            await self._flush_intimacy_memory(core)
 
             if self._config.debug_mode:
                 from .humanoid.prompt_builder import estimate_tokens

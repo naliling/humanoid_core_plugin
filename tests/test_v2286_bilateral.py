@@ -355,9 +355,10 @@ class HerInitiative(unittest.TestCase):
         # 好感没进「深入」档：主动度再高也不许越过 E1 那条线
         shallow = ccb.evaluate(**{**base, "affection": 60.0}, initiative_score=0.9)
         self.assertEqual(shallow[2], 1)
-        # 数值没到顶：也开不了
-        mid = ccb.evaluate(**{**base, "libido": 45.0}, initiative_score=0.9)
-        self.assertEqual(mid[2], 2)
+        # 4.2.0：深度由连续状态决定，不再要求「亲近欲涨到某个值」；
+        # 但第四档仍然只由主动度打开。
+        low = ccb.evaluate(**{**base, "libido": 31.0}, initiative_score=0.9)
+        self.assertEqual(low[2], 1, "刚过线时只有第一档，主动度再高也不越级")
 
     def test_fourth_stage_words_keep_the_discipline(self):
         """第四档可以说行为，但不写器官结构学名、不第三人称、不长于一句念头。"""

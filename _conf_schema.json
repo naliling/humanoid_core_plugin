@@ -1836,7 +1836,7 @@
   },
   "ccb_libido_min": {
     "type": "float",
-    "default": 38,
+    "default": 30,
     "minimum": 0,
     "maximum": 50,
     "slider": {
@@ -1844,8 +1844,8 @@
       "max": 50,
       "step": 1
     },
-    "description": "亲近欲达到多少才可能进入情境（0~50）。",
-    "hint": "越低越容易被触发。",
+    "description": "亲近欲达到多少才会自己想到那件事（0~50）。",
+    "hint": "连续状态：过线越久越容易；好感只影响走多深，不再卡能不能开始。",
     "condition": {
       "ccb": true
     },
@@ -1853,7 +1853,7 @@
   },
   "ccb_libido_rise": {
     "type": "float",
-    "default": 4,
+    "default": 0,
     "minimum": 0,
     "maximum": 20,
     "slider": {
@@ -1861,7 +1861,7 @@
       "max": 20,
       "step": 1
     },
-    "description": "比自己的基线高出多少才算「明显想要」（0~20）。",
+    "description": "旧版门槛：比基线高出多少才算「明显想要」（0~20）。4.2.0 起不再参与判断，保留只为旧配置还能读。",
     "condition": {
       "ccb": true
     },

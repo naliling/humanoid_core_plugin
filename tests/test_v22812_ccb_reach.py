@@ -52,9 +52,9 @@ class GateIsReachable(unittest.TestCase):
         # 基线 30、涨到 36.5（+6.5）：旧门槛 38 永远进不来，现在应该能进
         self.assertIsNotNone(ccb.evaluate(**_ok(libido=36.5, base_libido=30.0)))
 
-    def test_still_requires_being_at_the_top(self):
-        # 35.9 < 36：还没到今天的顶，不该进
-        self.assertIsNone(ccb.evaluate(**_ok(libido=35.9, base_libido=30.0)))
+    def test_below_her_own_floor_is_blocked(self):
+        # 4.2.0：门槛是连续状态，只看绝对线；29.9 还没到 30，不该进
+        self.assertIsNone(ccb.evaluate(**_ok(libido=29.9, base_libido=30.0)))
 
     def test_saturated_libido_counts_as_risen(self):
         # 顶到量程的人（50/50）不可能再涨，但那一刻本来就是「一直很想要」
@@ -67,9 +67,9 @@ class GateIsReachable(unittest.TestCase):
         # 好感 92/基线 90：涨 2 分，但已经进了深入档（75）
         self.assertIsNotNone(ccb.evaluate(**_ok(affection=92.0, base_affection=90.0)))
 
-    def test_rising_affection_still_required_below_deep(self):
-        # 60/56：涨 4 分、没到 75，仍然算「不够」
-        self.assertIsNone(ccb.evaluate(**_ok(affection=60.0, base_affection=56.0)))
+    def test_affection_no_longer_gates_the_scene(self):
+        # 4.2.0：60/56、没到深入档也照样能进——好感只决定走多深，不决定能不能开始
+        self.assertIsNotNone(ccb.evaluate(**_ok(affection=60.0, base_affection=56.0)))
 
 
 class StatusIsHonest(unittest.TestCase):

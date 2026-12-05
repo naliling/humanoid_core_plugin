@@ -109,7 +109,10 @@ class BaseSyncTest(unittest.TestCase):
             ccb.evaluate(**kw), "重锚之后涨幅 13.9 点，不该再被「涨得不够」挡住"
         )
         stale = dict(kw, base_libido=41.8)
-        self.assertIsNone(ccb.evaluate(**stale), "旧 base 下涨幅只有 2.1，本来就该挡住")
+        self.assertIsNotNone(
+            ccb.evaluate(**stale),
+            "4.2.0 起好感涨幅不再是闸门：只要她过了绝对线，就会想",
+        )
 
 
 class LibidoGainTest(unittest.TestCase):

@@ -635,7 +635,7 @@ class FacadeIntimacyAuthorizationTest(unittest.TestCase):
             "ccb_satisfy": 70.0,
             "ccb_last_at": now,
             "ccb_stage": 1.0,
-            "ccb_day": float(ccb._day_index(now)),
+            "ccb_day": float(ccb._day_index(now, core.clock.tz)),
         })
         return core
 

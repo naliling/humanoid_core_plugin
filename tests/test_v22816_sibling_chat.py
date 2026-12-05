@@ -294,11 +294,17 @@ class SiblingChatWiringTest(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self) -> None:
         await self.star.terminate()
 
-    def test_reply_injector_and_sibling_quota_are_not_registered_as_llm_hooks(self):
+    def test_request_injection_is_read_only_and_sibling_quota_is_not_a_hook(self):
+        """4.2.0：普通回复恢复只读注入；回复钩子仍然不注册、不改写原文。"""
         source = inspect.getsource(main_module.HumanoidCore)
         cls = ast.parse(source).body[0]
         methods = {node.name: node for node in cls.body if isinstance(node, ast.AsyncFunctionDef)}
-        self.assertEqual((methods["inject_context"].decorator_list, "_guard_reply" in methods), ([], False))
+        decorators = methods["inject_context"].decorator_list
+        self.assertEqual(len(decorators), 1, "inject_context 应恰好注册一次 on_llm_request")
+        self.assertEqual(
+            ast.unparse(decorators[0]), "filter.on_llm_request(priority=5)"
+        )
+        self.assertNotIn("_guard_reply", methods)
         self.assertEqual(methods["guard_sibling_chat"].decorator_list, [])
 
     async def _reply(self, text: str = "兄弟说话", event=None):

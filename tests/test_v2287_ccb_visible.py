@@ -27,6 +27,7 @@ import json
 import tempfile
 import unittest
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 from tests.astrbot_stub import install as _install_astrbot_stub
@@ -73,7 +74,9 @@ def _core(ccb_on: bool = True, persona: str = FEMALE, **extra) -> HumanoidCoreIn
         resolver=c, gateway=None, persona_source=src,
     )
     asyncio.run(src.persona("bot1"))
-    core.clock = FrozenClock(datetime(2026, 9, 26, 23, 0))
+    # 冻结时刻要带上**她的**时区（配置城市北京）：不带 tzinfo 时 `clock.tz` 是 None，
+    # 日键会退成宿主日——测试机在纽约/UTC 时「跨天」就会算错一天（假失败）。
+    core.clock = FrozenClock(datetime(2026, 9, 26, 23, 0, tzinfo=ZoneInfo("Asia/Shanghai")))
     return core
 
 
@@ -100,7 +103,7 @@ def _ready(core: HumanoidCoreInstance, uid: str = "u1") -> dict:
     now = core.now_epoch()
     state = _state(core, uid)
     state["ccb_intimacy_at"] = now
-    state["ccb_day"] = float(ccb._day_index(now))
+    state["ccb_day"] = float(ccb._day_index(now, core.clock.tz))
     return state
 
 
@@ -219,15 +222,12 @@ class Snapshot(unittest.TestCase):
 
     def test_each_gate_reports_a_chinese_reason(self):
         cases = {
-            "群聊": dict(is_group=True),
+            "群里不外露": dict(is_group=True),
             "人设安全闸": dict(safety_reason="人设年龄 16 岁，未成年"),
             "精力不足": dict(energy=5.0),
             "冷却中": dict(user_state={"ccb_gate_at": 1_000_000.0 - 600.0}),
             "当日已封顶": dict(user_state={"ccb_turns": 8.0}),
-            "好感不够": dict(affection=20.0, base_affection=20.0),
-            "好感涨得不够": dict(affection=52.0, base_affection=48.0),
             "亲近欲不够": dict(libido=20.0, base_libido=20.0),
-            "亲近欲涨得不够": dict(libido=40.0, base_libido=38.0),
             "场景分未达标": dict(scene_score=0.4),
             "暂无模型判断": dict(scene_score=-1.0, intimacy_hint=False),
             "她刚拒绝": dict(user_state={"ccb_refused_at": 1_000_000.0 - 60.0}),
@@ -246,10 +246,9 @@ class Snapshot(unittest.TestCase):
     def test_blockers_include_the_numbers(self):
         """光说「不够」没用：面板要能看出还差多少。
 
-        基线 30 时绝对门槛按「可达上限」算成 36（见 test_v22812_ccb_reach），
-        所以这里取 31.5 才能看到「差 4」——旧版 35 已经过得了可达门槛了。
+        4.2.0 的绝对门槛默认 30；取 26 才看得到「差 4」，精力 12 看得到「30」。
         """
-        snap = _snap(libido=31.5, base_libido=30.0, energy=12.0)
+        snap = _snap(libido=26.0, base_libido=26.0, energy=12.0)
         text = "；".join(snap["blockers"])
         self.assertIn("差 4", text, f"亲近欲离门槛还差多少没给出：{text}")
         self.assertIn("30", text, f"精力门槛数字没给出：{text}")
@@ -378,7 +377,7 @@ class StatusPage(unittest.TestCase):
 
     def test_page_surfaces_the_blocking_gate(self):
         core = _core(True)
-        _mood(core, libido=35.0, base_libido=34.0)
+        _mood(core, libido=26.0, base_libido=26.0)
         now = core.now_epoch()
         _state(core)["ccb_intimacy_at"] = now
         text = "\n".join(core.status_lines("u1"))

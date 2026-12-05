@@ -39,34 +39,23 @@ class Gate(unittest.TestCase):
         self.assertIsNotNone(ccb.evaluate(**_ok()))
 
     def test_absolute_threshold(self):
-        self.assertEqual(ccb.CCB_LIBIDO_MIN, 38.0)
-        self.assertIsNone(ccb.evaluate(**_ok(libido=37.9)))
+        self.assertEqual(ccb.CCB_LIBIDO_MIN, 30.0)
+        self.assertIsNone(ccb.evaluate(**_ok(libido=29.9, base_libido=29.0)))
 
-    def test_rise_and_floor_are_not_contradictory(self):
-        """两条是与的关系。涨幅不能比绝对值相对基线还高，否则永远过不了。"""
-        base = 34.0
-        self.assertLessEqual(
-            ccb.CCB_LIBIDO_RISE,
-            ccb.CCB_LIBIDO_MIN - base,
-            f"基线 {base} 时涨到 {ccb.CCB_LIBIDO_MIN} 只有 +{ccb.CCB_LIBIDO_MIN - base}，"
-            f"而涨幅要求 {ccb.CCB_LIBIDO_RISE} —— 互相矛盾",
-        )
+    def test_rise_no_longer_gates(self):
+        """4.2.0：只看绝对下限。基线本来就高的人（没涨）照样算想要。"""
+        self.assertIsNotNone(ccb.evaluate(**_ok(libido=ccb.CCB_LIBIDO_MIN,
+                                                  base_libido=ccb.CCB_LIBIDO_MIN)))
+        self.assertEqual(ccb.CCB_LIBIDO_RISE, 0.0, "涨幅已退出判定，默认值必须归零")
 
-    def test_must_have_actually_risen(self):
-        """初始值被设高不该天天触发。"""
-        self.assertIsNone(ccb.evaluate(**_ok(libido=40.0, base_libido=40.0)))
-        self.assertIsNone(ccb.evaluate(**_ok(libido=42.0, base_libido=40.0)))
-        self.assertIsNotNone(ccb.evaluate(**_ok(libido=45.0, base_libido=40.0)))
-
-    def test_affection_gate(self):
-        # E1 三档：<50 拒绝/岔开；50~74 擦边；≥75 深入。
-        self.assertIsNone(ccb.evaluate(**_ok(affection=45.0, base_affection=40.0)))
-        self.assertIsNotNone(ccb.evaluate(**_ok(affection=70.0, base_affection=46.0)))
-        # 涨得不够、又没到深入档 → 不进
-        self.assertIsNone(ccb.evaluate(**_ok(affection=60.0, base_affection=56.0)))
-        # 深入档（≥75）算「关系已经够深」，不再要求这一阵涨过 8 分——
-        # 不然最亲密的那批人（好感 100/100、亲近欲 50/50）永远卡在「涨得不够」上。
-        self.assertIsNotNone(ccb.evaluate(**_ok(affection=92.0, base_affection=90.0)))
+    def test_affection_does_not_gate_but_shapes_depth(self):
+        """好感不再决定「能不能开始」，只决定走到哪一档。"""
+        shallow = ccb.evaluate(**_ok(affection=45.0, base_affection=40.0, libido=47.0))
+        self.assertIsNotNone(shallow, "低好感不该再一票否决")
+        self.assertEqual(shallow[2], 1, "低好感只给最浅一档")
+        deep = ccb.evaluate(**_ok(affection=92.0, base_affection=46.0, libido=47.0))
+        self.assertIsNotNone(deep)
+        self.assertGreater(deep[2], shallow[2], "好感深才走得更远")
 
     def test_deep_affection_unlocks_deeper_stage(self):
         # 好感没到「深入」档时只给最浅一档（擦边）。
@@ -101,9 +90,17 @@ class Gate(unittest.TestCase):
 
 
 class HardGates(unittest.TestCase):
-    def test_never_in_group(self):
-        """群里是硬闸——按语气说的话没法在群里收场。"""
-        self.assertIsNone(ccb.evaluate(**_ok(is_group=True)))
+    def test_group_has_desire_but_no_organs(self):
+        """群里照常有心思，但只到「不太对劲」，不写身体、不开场景。"""
+        res = ccb.evaluate(**_ok(is_group=True))
+        self.assertIsNotNone(res, "群里不再一票否决，她可以有这个念头")
+        for band in ccb._GROUP_BAND_WORD_TEXTS:
+            for w in band:
+                for bad in ("小腹", "下面", "穴", "外阴", "湿", "胀", "想被", "进来"):
+                    self.assertNotIn(bad, w, f"群里泄漏了身体描写：{w!r}")
+        for w in (*ccb._GROUP_INITIATIVE_WORDS, *ccb._GROUP_ACTIVE_WORDS):
+            for bad in ("小腹", "下面", "穴", "外阴", "湿"):
+                self.assertNotIn(bad, w, f"群里泄漏了身体描写：{w!r}")
 
     def test_female_only(self):
         self.assertIsNone(ccb.evaluate(**_ok(persona_prompt=MALE)))
@@ -140,19 +137,23 @@ class Bands(unittest.TestCase):
             self.assertIsNotNone(ccb._band_for(mid, ccb.CCB_LIBIDO_MIN), f"{lo}~{hi} 之间没有档位")
 
     def test_three_bands(self):
-        for lib, stage in ((38.0, 1), (45.0, 2), (49.0, 3)):
+        for lib, stage in ((30.0, 1), (35.0, 2), (40.0, 3)):
             res = ccb.evaluate(**_ok(libido=lib, base_libido=34.0))
             self.assertIsNotNone(res, f"{lib} 该触发")
             self.assertEqual(res[2], stage, f"{lib} 应该在第 {stage} 档")
 
-    def test_words_are_feelings_not_descriptions(self):
-        """措辞只说感受：不写器官结构、不写情节、不第三人称。"""
-        for _floor, _score, words in ccb.bands(ccb.CCB_LIBIDO_MIN):
-            for w in words:
-                self.assertNotIn("她", w, f"「{w}」出现了第三人称")
-                self.assertLessEqual(len(w), 14, f"「{w}」太长，不像一句念头")
-                for bad in ("身体", "下面", "进入", "插入", "高潮", "射"):
-                    self.assertNotIn(bad, w, f"「{w}」写了不该在这层出现的东西")
+    def test_words_are_her_own_body_not_a_script(self):
+        """措辞只讲她自己的感受与部位：不写第三人称、不写对方动作、不写情节指令。"""
+        texts = [w for _f, _s, words in ccb.bands(ccb.CCB_LIBIDO_MIN) for w in words]
+        texts += list(ccb._INITIATIVE_WORDS) + list(ccb._ACTIVE_WORDS)
+        for w in texts:
+            self.assertNotIn("她", w, f"「{w}」出现了第三人称")
+            self.assertLessEqual(len(w), 20, f"「{w}」太长，不像一句念头")
+            for bad in ("进入", "插入", "高潮", "射", "要不要"):
+                self.assertNotIn(bad, w, f"「{w}」写了不该在这层出现的东西")
+        joined = "".join(texts)
+        for organ in ("小腹", "下面", "穴口", "肉穴", "小穴", "外阴"):
+            self.assertIn(organ, joined, f"身体表达里缺了「{organ}」这一路词")
 
 
 class EndToEnd(unittest.TestCase):
@@ -325,15 +326,15 @@ class State(unittest.TestCase):
         self.assertEqual(u["ccb_done_count"], 7.0)
 
     def test_scene_lapsed_ignores_transient_conditions(self):
-        """「场景结束」只看门槛；冷却/当日封顶/群里/精力见底都**不算**结束。"""
+        """「场景结束」只看她还有没有那个心思；冷却/当日封顶/群里/精力见底都不算。"""
         ok = dict(is_group=False, persona_prompt=FEMALE, affection=92.0,
                   base_affection=46.0, libido=47.0, base_libido=34.0)
         self.assertFalse(ccb.scene_lapsed(**ok))
-        # 色欲掉下门槛 → 真的结束
-        self.assertTrue(ccb.scene_lapsed(**{**ok, "libido": 30.0}))
-        # 好感掉下门槛 → 真的结束
-        self.assertTrue(ccb.scene_lapsed(**{**ok, "affection": 40.0, "base_affection": 40.0}))
-        # 群里不是「结束」，只是进不去
+        # 亲近欲掉下下限 → 真的结束
+        self.assertTrue(ccb.scene_lapsed(**{**ok, "libido": 29.0}))
+        # 好感不再是「结束」的理由：只影响深度
+        self.assertFalse(ccb.scene_lapsed(**{**ok, "affection": 20.0, "base_affection": 20.0}))
+        # 群里不推进场景，但也不是「她不要了」
         self.assertFalse(ccb.scene_lapsed(**{**ok, "is_group": True}))
 
     def test_config_lands_last_in_schema(self):
@@ -375,17 +376,14 @@ class State(unittest.TestCase):
         self.assertEqual(data["ccb_affection_deep"]["default"], _c.CCB_AFFECTION_DEEP)
 
     def test_not_mentioned_in_public_docs(self):
-        """ccb 是隐藏开关：README 和 CHANGELOG 都不许出现。"""
-        root = Path(__file__).resolve().parent.parent
-        for name in ("README.md", "CHANGELOG.md"):
-            path = root / name
-            if not path.is_file():
+        """ccb 是隐藏开关：README 面向普通用户，不写这个内部名。"""
+        path = Path(__file__).resolve().parent.parent / "README.md"
+        if not path.is_file():
+            return
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if "曾经" in line or "更正" in line:
                 continue
-            text = path.read_text(encoding="utf-8")
-            for i, line in enumerate(text.splitlines(), 1):
-                if "曾经" in line or "更正" in line:
-                    continue
-                self.assertNotIn("ccb", line.lower(), f"{name}:{i} 提到了 ccb")
+            self.assertNotIn("ccb", line.lower(), f"README.md:{i} 提到了 ccb")
 
 
 if __name__ == "__main__":
@@ -564,16 +562,15 @@ class ThresholdHasOneStory(unittest.TestCase):
     注入层/面板读的是同一组常量（`prompt_builder` 与 `scene_status` 都引用它们）。
     """
 
-    def test_the_floor_is_38_out_of_50(self):
+    def test_the_floor_is_30_out_of_50(self):
         from humanoid import ccb
-        self.assertEqual(ccb.CCB_LIBIDO_MIN, 38.0)
+        self.assertEqual(ccb.CCB_LIBIDO_MIN, 30.0)
         self.assertEqual(ccb.LIBIDO_MAX, 50.0)
 
-    def test_the_rise_is_paired_with_the_floor(self):
-        """默认基线 34 + 涨幅 4 = 38，正好够到绝对门槛；涨 10 就永远过不去。"""
+    def test_the_rise_is_retired(self):
+        """4.2.0：涨幅不再参与判定，默认值归零，旧配置仍读得进来。"""
         from humanoid import ccb
-        self.assertEqual(ccb.CCB_LIBIDO_RISE, 4.0)
-        self.assertEqual(34.0 + ccb.CCB_LIBIDO_RISE, ccb.CCB_LIBIDO_MIN)
+        self.assertEqual(ccb.CCB_LIBIDO_RISE, 0.0)
 
     def test_no_second_version_of_the_threshold_in_the_source(self):
         """源码里不许再出现「45/50」「收到 10」这类历史说法。"""

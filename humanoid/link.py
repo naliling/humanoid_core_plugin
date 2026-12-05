@@ -29,6 +29,7 @@ from . import state_snapshot as _snapshot
 from .clock import in_deep_window, in_night_window
 from .life_log import parse_open
 from .services.schedule import (
+    SOURCE_LLM,
     day_phrases,
     schedule_wake_text,
     sleep_spans,
@@ -53,9 +54,20 @@ CONTRACT_SCHEMA = "humanoid.contract/4"
 #: 这个元组的语义是「每个名字在契约里有一个对应的块」（测试逐条断言），而三态是一种
 #: 读法，没有自己的块。要判「对面懂不懂三态」，看 `v >= 3` 或 `schema` 结尾的版本号；
 #: 旧契约里数字恒为真值，不能把 null 当 0。
+#: v4.0.0 再补 schedule（日程成色：来源 llm/template、闸门计数、够不够格当由头）。
+#: 只加不改：老社交层不认这个键就照旧读 day/activity，行为不变。
+#: v4.1.0 再补 ccb（亲密功能的开关与门槛）：社交层要判断「她现在是不是在场景里」，
+#: 原来只能从 user 块里猜字段；现在至少有 enabled 与四个门槛，以及判场景用的
+#: scene_idle_minutes。in_scene 是按人算的，仍在 user 块（ccb_stage/ccb_last_at/
+#: ccb_activity_at），口径见 user 块注释。
+#: v4.3.0 再补 self_view（她对自己的说法 + 她在推进的目标 + 当前专注）：社交层
+#: 以前只拿到「她此刻的身体/日程」，拿不到「她认为自己是谁、现在图什么」，于是
+#: 主动消息里的她和聊天里的她像两个人。这一块**只含角色级材料**，任何人跟她
+#: 说过的话都不在这里（层 B 留在各人自己的关系上下文里）。
 CONTRACT_CAPABILITIES = (
     "body", "feelings", "activity", "day", "ongoing", "routine",
-    "dreams", "wake", "event", "identity", "outfit",
+    "dreams", "wake", "event", "identity", "outfit", "schedule", "ccb",
+    "self_view",
 )
 
 # 社交层写回的信号文件：超过这个秒数就不采信。
@@ -191,6 +203,26 @@ def build_contract(core: Any) -> dict[str, Any]:
         except Exception:
             feelings = []
     offset_info = utc_offset(core, now)
+    # 日程的成色（v4.0.0）：这份日程是大模型现排的，还是模板兜底出来的，
+    # 质量闸又挡了多少。社交层要把日程当由头说出口（「还在整理那份个案笔记」），
+    # 就得知道这块料可不可靠——模板兜底 + 闸门狂响的日程说出去就是空话。
+    # 只读、不推进；拿不到就是空 dict，绝不因为日程状态坏了让整份契约生成失败。
+    try:
+        _sched = core.schedule.status() or {}
+    except Exception:
+        _sched = {}
+    _quality = _sched.get("quality") if isinstance(_sched.get("quality"), dict) else {}
+    _quality_total = (
+        _sched.get("quality_total") if isinstance(_sched.get("quality_total"), dict) else {}
+    )
+    # 她手上还没做完的事：`ongoing` 块与 `self_view.focus` 用同一份，避免同一份
+    # 契约里出现两个「她现在在忙什么」。
+    try:
+        ongoing_list = [
+            str(x) for x in (core.schedule.ongoing_tasks() or []) if str(x).strip()
+        ][:3]
+    except Exception:
+        ongoing_list = []
     contract = {
         "v": CONTRACT_VERSION,
         # 版本自述只认真实包版本（humanoid.__version__）：拿不到实例属性时退回导入值，
@@ -231,7 +263,7 @@ def build_contract(core: Any) -> dict[str, Any]:
         # 今天这条时线：刚做过什么 / 正在做什么 / 接下来做什么。
         # 她还没做完的那几件事。social 那边拿它当由头（「还在整理那份个案笔记」）
         # ——这是最像人的一种主动开口：说自己手上真在干的事，而不是天气。
-        "ongoing": [str(x) for x in (core.schedule.ongoing_tasks() or []) if str(x).strip()][:3],
+        "ongoing": ongoing_list,
         # 「她自己想做的」——社交层拿它当由头（"她今天想去那家书店"），
         # 这是最像人的一种主动开口：说自己真想做的事，不是天气、也不是工作。
         "wants": [str(x) for x in (day.get("wants") or []) if str(x).strip()][:2],
@@ -253,7 +285,18 @@ def build_contract(core: Any) -> dict[str, Any]:
         # 社交层可以用它避免「明明在睡却像生龙活虎」；拿不到时是空 dict（旧 Core 也一样）。
         "wake": _wake_block(core, cfg),
         # 日程是按哪个 AstrBot 人设排的：社交层靠它确认两边用的是同一个人。
-        "persona": str(core.schedule.status().get("persona", "") or ""),
+        "persona": str((_sched or {}).get("persona", "") or ""),
+        # 日程来源与质量（v4.0.0，只加不改）：source=llm/template；quality 是这一次的
+        # 闸门计数，quality_total 是跨重启累计（repeat/invented/rewrite/fallback/
+        # low_info/content/needless_sleep/overlong_nap 等）；reliable 是把判据收成
+        # 一句话的结论：模型现排、这次没兜底、累计兜底也没过半，才够格当由头。
+        "schedule": _schedule_block(_sched, _quality, _quality_total),
+        # 亲密功能的开关与门槛（v4.1.0，只加不改）：门槛是配置项，不是写死的常量——
+        # 社交层要知道「她现在能不能进场景」，至少先知道这个功能开没开、门槛多高。
+        "ccb": _ccb_block(cfg),
+        # 她对自己的说法（v4.3.0，只加不改）：稳定自我认知最多 2 条、正在推进的
+        # 目标 1 行、当前专注 1 条。只读；不含任何人的对话原文。
+        "self_view": _self_view_block(core, ongoing=ongoing_list),
         # 她是谁（v2.28.9，只加不改）：社交层主动开口前要知道「用哪个名字/哪副人设说话」。
         # 两句短字符串，拿不到就是空串——绝不编名字，绝不因为人设没预热好让契约生成失败。
         "identity": _identity_block(core),
@@ -343,6 +386,79 @@ def build_contract(core: Any) -> dict[str, Any]:
     return contract
 
 
+def _ccb_block(cfg: Any) -> dict[str, Any]:
+    """亲密功能的开关与门槛（v4.1.0，只加不改）。
+
+    这些门槛本来就是配置项（ccb_libido_min / ccb_libido_rise / ccb_affection_min /
+    ccb_affection_rise / ccb_affection_deep），但此前只有 Core 自己读——社交层
+    想判断「这会儿提亲密合不合适」只能猜。现在摆在契约里，读不到就退回默认值：
+    旧 Core 没有这个块时，社交层照旧不感知（行为不变）。
+    """
+    def _num(key: str, fallback: float) -> float:
+        try:
+            return float(getattr(cfg, key, fallback))
+        except (TypeError, ValueError):
+            return float(fallback)
+
+    return {
+        "enabled": bool(getattr(cfg, "ccb", False)),
+        "libido_min": _num("ccb_libido_min", 38.0),
+        "libido_rise": _num("ccb_libido_rise", 4.0),
+        "affection_min": _num("ccb_affection_min", 50.0),
+        "affection_rise": _num("ccb_affection_rise", 8.0),
+        "affection_deep": _num("ccb_affection_deep", 75.0),
+        # 场景闲置多久算散了（与 ccb.CCB_SCENE_IDLE_SECONDS 同一个 6 小时）。
+        "scene_idle_minutes": 360,
+        # 判 in_scene 的口径（给社交层照抄）：user 块里 ccb_stage > 0 且
+        # now - (ccb_activity_at 或 ccb_last_at) < scene_idle_minutes*60。
+        "in_scene_hint": "ccb_stage>0 且 now-(ccb_activity_at or ccb_last_at)<scene_idle_minutes*60",
+    }
+
+
+def _schedule_block(
+    status: dict[str, Any], quality: dict[str, Any], quality_total: dict[str, Any]
+) -> dict[str, Any]:
+    """日程成色（只加不改）：来源、这一次的闸门计数、跨重启累计、够不够格当由头。
+
+    社交层的用法是「这份日程能不能拿来当由头说出口」，所以除了原始计数再给一个
+    reliable 的结论。判据刻意保守：模型现排、这次没触发兜底、累计兜底也没过半，
+    才算可信。模板兜底**不丢**——它仍然是她的生活，只是不该被当成「今天真的发生了
+    什么」讲给对方听。计数里的非数值一律略过（旧状态里可能存着字符串）。
+    """
+    source = str((status or {}).get("source", "") or "")
+    def _num(mapping: dict[str, Any], keys: tuple[str, ...]) -> int:
+        total = 0
+        for key in keys:
+            try:
+                total += int((mapping or {}).get(key, 0) or 0)
+            except (TypeError, ValueError):
+                continue
+        return total
+
+    def _clean(mapping: dict[str, Any]) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for key, value in (mapping or {}).items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            out[str(key)] = int(value)
+        return out
+
+    fallback = _num(quality, ("fallback", "template_fallback"))
+    quality_total_clean = _clean(quality_total)
+    total = sum(quality_total_clean.values())
+    fallback_total = _num(quality_total, ("fallback", "template_fallback"))
+    reliable = source == SOURCE_LLM and fallback == 0 and fallback_total * 2 <= total
+    return {
+        "source": source,
+        "source_text": str((status or {}).get("source_text", "") or ""),
+        "generated_at": str((status or {}).get("generated_at", "") or ""),
+        "last_error": str((status or {}).get("last_error", "") or ""),
+        "quality": _clean(quality),
+        "quality_total": quality_total_clean,
+        "reliable": bool(reliable),
+    }
+
+
 def _body_block(core: Any, cfg: Any, snap: dict[str, Any], soma: dict[str, Any]) -> dict[str, Any]:
     """身体块：13 个键一个不改（社交层按这些键读），但**「没在跑」与「不困」必须分得开**。
 
@@ -429,6 +545,51 @@ def _event_block(core: Any) -> dict[str, Any]:
     if not phrase:
         return {}
     return {"phrase": phrase}
+
+
+def _self_view_block(core: Any, *, ongoing: Optional[list] = None) -> dict[str, Any]:
+    """她对自己的说法（v4.3.0，只加不改）。
+
+    三样东西，都是**角色级**的：
+
+    * `stable`：稳定自我认知，最多 2 条。只取 ``scope != "private_life"`` 且
+      非 sensitive 的条目——`private_life` 是「只对某个人成立的关系姿态」
+      （见 ``self_model.PrivateLife``），导出去就等于把一个人的私事挂在所有人身上；
+    * `goal`：她正在推进的目标（``goals.render_inject_line`` 那一行），没有就是空串；
+    * `focus`：她今天还没做完的第一件事，与 ``ongoing`` 块同源。
+
+    只读：``store.model()`` / ``stable()`` 不推进状态，也不 mark_dirty。整块 fail-open，
+    任何一层拿不到就是空列表/空串——社交层按「不知道」处理，不编。
+    """
+    out: dict[str, Any] = {"stable": [], "goal": "", "focus": ""}
+    store = getattr(core, "self_store", None)
+    if store is not None:
+        try:
+            for entry in store.stable() or []:
+                if str(getattr(entry, "scope", "") or "") == "private_life":
+                    continue
+                if bool(getattr(entry, "sensitive", False)):
+                    continue
+                line = str(getattr(entry, "statement", "") or "").strip()
+                if not line or line in out["stable"]:
+                    continue
+                out["stable"].append(line)
+                if len(out["stable"]) >= 2:
+                    break
+        except Exception:
+            pass
+    goals = getattr(core, "goals_store", None)
+    if goals is not None:
+        try:
+            out["goal"] = str(goals.render_inject_line() or "").strip()
+        except Exception:
+            out["goal"] = ""
+    try:
+        focus = [str(x).strip() for x in (ongoing or []) if str(x).strip()]
+        out["focus"] = focus[0] if focus else ""
+    except Exception:
+        out["focus"] = ""
+    return out
 
 
 def _identity_block(core: Any) -> dict[str, Any]:
