@@ -141,7 +141,7 @@ class Safety(unittest.TestCase):
 
     def test_minor_persona_never_reaches_the_prompt(self):
         """心情层本来就会出「她内心：…」，所以这里盯的是 **ccb 那几句**本身。"""
-        band_words = ("想让你抱着我", "想离你近一点", "不想一个人", "想靠你近", "后入")
+        band_words = ("想让你抱着我", "想离你近一点", "不想一个人", "想靠你近", "背后")
         for persona in (MINOR, MINOR_WORD, INCEST):
             with self.subTest(persona=persona):
                 core = _core(persona=persona)
@@ -347,8 +347,8 @@ class Fallback(unittest.TestCase):
                 note = ccb.scene_note(pose=0, site=1, phase=2, over=over)
                 self.assertNotIn("cm", note)
                 self.assertNotIn("过深", note)
-        self.assertIn("撑得有点满", ccb.scene_note(pose=-1, site=-1, phase=2, over=True))
-        self.assertNotIn("撑得", ccb.scene_note(pose=-1, site=-1, phase=2, over=False))
+        self.assertIn("靠得有点紧", ccb.scene_note(pose=-1, site=-1, phase=2, over=True))
+        self.assertNotIn("靠得有点紧", ccb.scene_note(pose=-1, site=-1, phase=2, over=False))
 
     def test_injection_degrades_to_one_line(self):
         core = _core(ccb_scene_detail=False)
@@ -368,7 +368,7 @@ class Fallback(unittest.TestCase):
         state["ccb_satisfy"] = 45.0
         text = core.build_injection("u1")
         # #62：注入给感受，不给档位名（45+40=85 → 相位 3）。
-        self.assertIn("快忍不住了", text)
+        self.assertIn("呼吸有点乱", text)
         for word in ccb.PHASE_NAMES:
             if word:
                 self.assertNotIn(word, text)
@@ -388,10 +388,10 @@ class Injection(unittest.TestCase):
         state["ccb_pose"] = 0.0
         state["ccb_site"] = 1.0
         text = core.build_injection("u1")
-        self.assertIn("后入", text)
+        self.assertIn("背后", text)
         self.assertIn("后面", text)
         # #62：45+40=85 → 相位 3，注入里是感受词而不是「临界」。
-        self.assertIn("快忍不住了", text)
+        self.assertIn("呼吸有点乱", text)
         self.assertNotIn("临界", text)
 
     def test_group_never_leaks_the_scene_line(self):
@@ -404,7 +404,7 @@ class Injection(unittest.TestCase):
         state["ccb_pose"] = 0.0
         state["ccb_site"] = 1.0
         text = core.build_injection("u1", is_group=True)
-        for word in ("后入", "临界", "过深", "快忍不住了", "正舒服"):
+        for word in ("背后", "临界", "过深", "呼吸有点乱", "正舒服"):
             self.assertNotIn(word, text)
 
     def test_her_words_drive_the_pose_state(self):
@@ -751,7 +751,7 @@ class AuditRegressions(unittest.TestCase):
         # 第二场内轮：越过「同一轮请求」去重，推进一格 → 40 → 沉醉。
         state["ccb_advance_at"] = 0.0
         text = core.build_injection("u1")
-        self.assertIn("正舒服", text, "第二场内轮推进到 40，状态段该是相位 2 的感受")
+        self.assertIn("身上暖暖的", text, "第二场内轮推进到 40，状态段该是相位 2 的感受")
         self.assertNotIn("沉醉", text, "#62：档位名不进注入")
         self.assertEqual(float(state.get("ccb_satisfy", 0.0) or 0.0), 40.0)
 
@@ -765,7 +765,7 @@ class AuditRegressions(unittest.TestCase):
         state["ccb_consent_active_at"] = core.now_epoch()
         state["ccb_satisfy"] = 80.0
         text = core.build_injection("u1")
-        self.assertIn("到了", text, "#62：相位 4 在注入里是「到了」，不是「爆发」")
+        self.assertIn("心里满满的", text, "#62：相位 4 在注入里是感受，不是「爆发」")
         self.assertNotIn("爆发", text)
 
 

@@ -1,12 +1,15 @@
 # 人形化核心伴侣
 
+> **📦 版本分区：本仓库是市场版（插件 ID `astrbot_plugin_humanoid_core`）。**
+> **保留完整表达的那一半在 Pro 版：[humanoid_core_pro](https://github.com/naliling/humanoid_core_pro)，插件 ID `astrbot_plugin_humanoid_pro`。两边数据目录不同，建议只启用一个。**
+
 > **她有身体，有日程，有情绪。**
 > 不是一句人设，是一整天的生活。
 > 插件负责她的身体、日程、情绪和关系背景；怎么说话，仍然由大模型按人设自己决定。
 
 > 我快受不了了 插件弄得好难 没人反馈……没人帮助……没人推荐……问题自己找，方案自己定……再这样……窝要崩了＞︿＜难受……
 
-![version](https://img.shields.io/badge/version-v4.3.0-2563eb?style=flat-square)
+![version](https://img.shields.io/badge/version-v4.3.2-2563eb?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-QQ%20%7C%20AstrBot-2ea44f?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat-square)
 ![license](https://img.shields.io/badge/license-%E7%A7%81%E7%94%A8-blue?style=flat-square)

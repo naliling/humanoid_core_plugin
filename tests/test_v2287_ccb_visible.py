@@ -278,7 +278,7 @@ class Snapshot(unittest.TestCase):
         self.assertAlmostEqual(snap["last_ago"], 600.0, places=1)
         self.assertEqual(snap["cooldown_left"], 0.0, "场景里冷却不适用，不该报倒计时")
         self.assertEqual(snap["peak_depth"], 11.0)
-        self.assertEqual(snap["pose_name"], "后入")
+        self.assertEqual(snap["pose_name"], "背后")
         self.assertEqual(snap["site_name"], "后面")
         self.assertTrue(snap["can_enter"])
         self.assertEqual(snap["blockers"], [])

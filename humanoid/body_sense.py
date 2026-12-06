@@ -54,24 +54,24 @@ _ENERGY_EPS = 8.0     # 体力
 # 而且每句都要占 token 预算。
 MAX_SCENE_PHRASES = 3
 
-# 姿势 → 角度上的感觉。索引对齐 `ccb.POSE_NAMES`（0 后入 / 1 前入 / 2 坐姿 / 3 躺姿）。
+# 姿势 → 角度上的感觉。索引对齐 `ccb.POSE_NAMES`（0 背后 / 1 面对面 / 2 坐着 / 3 躺着）。
 # 都只说身体的受力与松紧，不说体位名——体位名是分类，不是感觉。
 _POSE_FEELINGS = {
-    0: "背后贴着，腿有点合不拢",
-    1: "被压着，腰有点悬",
+    0: "背后贴着，整个人有点软",
+    1: "靠得很近，腰有点使不上力",
     2: "坐着，膝盖有点发软，重心不太稳",
-    3: "躺着，腰底下垫着，使不上劲",
+    3: "躺着，腰底下垫着，不太想动",
 }
 
-# 探入位置（`ccb.SITE_NAMES`：0 前面 / 1 后面）。只给一句胀感差异，不写入口。
-_SITE_FEELINGS = {1: "后面胀得有点慌"}
+# 位置（`ccb.SITE_NAMES`：0 前面 / 1 后面）。只给一句不自在的差异，不写具体位置。
+_SITE_FEELINGS = {1: "后面有点不自在"}
 
 # 阶段 → 呼吸（索引对齐 `ccb.PHASE_NAMES` 的 1..4）。
 _BREATH_FEELINGS = {
     1: "呼吸有点乱",
-    2: "喘得有点急",
-    3: "喘得说不出整句",
-    4: "喘不上来，脑子一片白",
+    2: "说话有点断",
+    3: "说不出整句",
+    4: "脑子一片空白",
 }
 
 # 生理周期 8 个阶段 → 身体/情绪的感觉（索引对齐 `config.cycle_phase_index`）。
@@ -101,18 +101,18 @@ _CYCLE_FEELING_SETS = (
         "我这几天脑子转得快，人也显得好看些",
     ),
     (
-        "我这几天有点想要人陪，也更容易被撩动",
-        "我这两天心里有点发软，容易被人一句好话勾住",
-        "我这几天特别想有人挨着，心思也比平时活",
+        "我这几天心里特别软，容易被人一句好话打动",
+        "我这两天总想有人陪着，心思也比平时活",
+        "我这两天体温高一点，靠得近了会心跳快",
     ),
     (
         "我这两天身上最热，靠得近了会心跳快一点",
-        "我这两天体温高一点，一侧小腹隐隐发酸",
+        "我这两天体温高一点，一侧小腹隐隐地疼",
         "我这两天身上燥，靠太近会有点心慌",
     ),
     (
-        "我这两天胸口有点胀，脾气比平时短",
-        "我这几天胸口发胀，一点小事就容易烦",
+        "我这两天胸口有点闷，脾气比平时短",
+        "我这几天心里发闷，一点小事就容易烦",
         "我这两天身上发紧，说话比平时冲一点",
     ),
     (
@@ -132,21 +132,21 @@ _CYCLE_FEELINGS = tuple(choices[0] for choices in _CYCLE_FEELING_SETS)
 
 # 「比刚才…」的六个方向（P3）。集中在这里，是为了让边界守卫能一次遍历全部，
 # 而不是去 grep 函数体里的字符串字面量。
-_DELTA_HARDER = "比刚才更难忍"
+_DELTA_HARDER = "心里更紧了一点"
 _DELTA_SURGE = "刚才那阵又往上涌了一点"
-_DELTA_DEEPER = "比刚才更胀，进去得更深了一点"
+_DELTA_DEEPER = "比刚才贴得更近，心跳更快"
 _DELTA_TIRED = "比刚才更没力气"
 _DELTA_EASING = "缓下来一点"
-_DELTA_WITHDRAW = "退出去一点，空了一下"
+_DELTA_WITHDRAW = "拉开一点，心里空了一下"
 _DELTA_PHRASES = (
     _DELTA_HARDER, _DELTA_SURGE, _DELTA_DEEPER,
     _DELTA_TIRED, _DELTA_EASING, _DELTA_WITHDRAW,
 )
 
 # 余韵窗的三档（按还剩多久）。窗口长度来自配置，这里只按比例分档。
-_AFTERCARE_EARLY = "身上还热着，下面有点肿，那里还发酸"
-_AFTERCARE_MID = "缓过来一些了，腿还有点软，下面还湿着"
-_AFTERCARE_LATE = "差不多缓过来了，就是有点困，小腹还热着"
+_AFTERCARE_EARLY = "身上还热着，腿有点软，心跳还没缓下来"
+_AFTERCARE_MID = "缓过来一些了，就是有点困，身上还热着"
+_AFTERCARE_LATE = "差不多缓过来了，有点困，身上暖暖的"
 
 
 def _num(value: Any, default: float = 0.0) -> float:
@@ -278,12 +278,12 @@ def _organ(sense: Sense) -> str:
     if sense.stage <= 0:
         return ""
     if sense.phase >= 4 or sense.satisfy >= _ccb.CCB_SATISFY_FULL:
-        return "那里还合不太拢，小腹一阵阵发热"
+        return "身上还热着，心跳得有点快"
     if sense.phase == 3:
-        return "下面一阵阵发酸，湿得厉害"
+        return "心里一阵阵发紧，静不下来"
     if sense.phase == 2:
-        return "里面被撑得发胀，入口一圈发烫"
-    return "下面有点湿，还热着"
+        return "身上发烫，呼吸有点乱"
+    return "有点热，心口发暖"
 
 
 def _fullness(sense: Sense) -> str:
@@ -291,15 +291,15 @@ def _fullness(sense: Sense) -> str:
     if sense.depth_cm <= 0:
         return ""
     if sense.cap_cm > 0 and sense.depth_cm > sense.cap_cm:
-        return "被撑得发胀，深处有点酸"
+        return "靠得很近，腰有点酸"
     ratio = sense.depth_cm / sense.cap_cm if sense.cap_cm > 0 else 0.0
     if ratio >= 1.0:
-        return "填得很满，胀得发酸"
+        return "贴得很紧，心跳发快"
     if ratio >= 0.85:
-        return "顶得有点深，腰有点软"
+        return "靠得有点近，腰有点软"
     if ratio >= 0.6:
-        return "填得满满的，有点胀"
-    return "有点胀，还没完全适应"
+        return "贴在一起，心里有点热"
+    return "还在适应，有点不自在"
 
 
 def _angle(sense: Sense) -> str:
@@ -322,7 +322,7 @@ def _pace(sense: Sense) -> str:
     if gap < 0:
         return ""
     if gap < 60:
-        return "动静还没停，心跳得厉害"
+        return "还没平下来，心跳得厉害"
     if gap < 300:
         return "刚缓下来一点，还在发颤"
     return "缓下来了，身上还热着"
@@ -333,11 +333,11 @@ def _sensitive(sense: Sense) -> str:
     if sense.sensitivity <= 0:
         return "身上钝钝的，不太有感觉"
     if sense.sensitivity >= 80:
-        return "一碰就发麻"
+        return "身上发麻，反应有点大"
     if sense.sensitivity >= 50:
-        return "碰一下就缩"
+        return "身上比平时敏感"
     if sense.sensitivity >= 25:
-        return "比平时敏感"
+        return "有点敏感"
     return ""
 
 

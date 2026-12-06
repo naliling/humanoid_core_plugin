@@ -1,8 +1,8 @@
 """P1 体感层：把身体参数翻成感觉，并守住「不写读数 / 不写档位名 / 不写临床解剖名」。
 
-4.3.1 起这一层只说感觉与代称（小腹 / 下面 / 里面 / 入口 / 那里），
-直接的器官名不再进注入；临床解剖名、读数、档位名与动作指令仍然不许出现——
-那些是面板、病历与指令的语言，不是她在说话。
+4.3.2 起这一层只说发热、心跳、发软、走神这类感受，不写具体部位、体液与
+行为描述；临床解剖名、读数、档位名与动作指令也不许出现——那些是面板、病历
+与指令的语言，不是她在说话。
 
 这里的用例分两类。**翻词表**：直接构造 `Sense` 打边界，不搭 core；**读路径**：
 用真的 core 确认 `collect()` 纯读（不建档、不落盘），以及「拿不到就不说话」。
@@ -24,8 +24,8 @@ BANNED_CLINICAL = (
     "阴道", "阴茎", "龟头", "子宫", "阴蒂", "前列腺", "乳房", "射精", "内射",
     "小穴", "肉穴", "外阴", "穴口",
 )
-#: 她自己的部位（4.2.0 起允许）：至少要能说出其中一个，不能退回到含糊其辞。
-HER_OWN_PARTS = ("小腹", "下面", "里面", "入口", "那里")
+#: 她自己的感受载体（4.3.2 起）：至少要有身体/情绪落点，不能退回纯抽象。
+HER_OWN_PARTS = ("身上", "心里", "腰", "腿", "呼吸", "心口")
 #: 读数、百分比、cm 都不进注入：模型会把它们当绩效指标去解释。
 BANNED_NUMBERS = re.compile(r"[0-9０-９]|cm|厘米")
 #: 状态机的档位名（面板用）不许漏进感觉层。
@@ -52,20 +52,20 @@ class FullnessTest(unittest.TestCase):
     def test_over_the_cap_is_its_own_phrase(self):
         self.assertEqual(
             body_sense._fullness(_sense(depth_cm=15.0, cap_cm=14.0)),
-            "被撑得发胀，深处有点酸",
+            "靠得很近，腰有点酸",
         )
 
     def test_exactly_at_the_cap_is_full(self):
         self.assertEqual(
             body_sense._fullness(_sense(depth_cm=14.0, cap_cm=14.0)),
-            "填得很满，胀得发酸",
+            "贴得很紧，心跳发快",
         )
 
     def test_each_ratio_band_is_reachable(self):
         cases = (
-            (12.0, "顶得有点深，腰有点软"),
-            (9.0, "填得满满的，有点胀"),
-            (5.0, "有点胀，还没完全适应"),
+            (12.0, "靠得有点近，腰有点软"),
+            (9.0, "贴在一起，心里有点热"),
+            (5.0, "还在适应，有点不自在"),
         )
         for depth, expected in cases:
             self.assertEqual(
@@ -78,7 +78,7 @@ class FullnessTest(unittest.TestCase):
         # 上限读成 0（坏配置/坏存档）时不能抛，也不能说「过深」。
         self.assertEqual(
             body_sense._fullness(_sense(depth_cm=9.0, cap_cm=0.0)),
-            "有点胀，还没完全适应",
+            "还在适应，有点不自在",
         )
 
 
@@ -86,7 +86,7 @@ class AngleTest(unittest.TestCase):
     def test_pose_and_site_both_speak(self):
         self.assertEqual(
             body_sense._angle(_sense(pose=0, site=1)),
-            "背后贴着，腿有点合不拢，后面胀得有点慌",
+            "背后贴着，整个人有点软，后面有点不自在",
         )
 
     def test_unknown_pose_and_site_say_nothing(self):
@@ -103,7 +103,7 @@ class AngleTest(unittest.TestCase):
 class PaceTest(unittest.TestCase):
     def test_three_bands(self):
         cases = (
-            (30.0, "动静还没停，心跳得厉害"),
+            (30.0, "还没平下来，心跳得厉害"),
             (120.0, "刚缓下来一点，还在发颤"),
             (600.0, "缓下来了，身上还热着"),
         )
@@ -127,9 +127,9 @@ class SensitivityTest(unittest.TestCase):
     def test_bands(self):
         cases = (
             (0.0, "身上钝钝的，不太有感觉"),
-            (85.0, "一碰就发麻"),
-            (60.0, "碰一下就缩"),
-            (30.0, "比平时敏感"),
+            (85.0, "身上发麻，反应有点大"),
+            (60.0, "身上比平时敏感"),
+            (30.0, "有点敏感"),
             (20.0, ""),
         )
         for value, expected in cases:
@@ -173,7 +173,7 @@ class FeelingsTest(unittest.TestCase):
 
     def test_order_starts_with_fullness(self):
         out = body_sense.feelings(_sense(sensitivity=90.0, energy=20.0))
-        self.assertTrue(out[0].startswith(("被撑得", "填得", "顶得", "有点胀")), out)
+        self.assertTrue(out[0].startswith(("靠", "贴", "还在")), out)
 
     def test_not_in_scene_or_no_sense_says_nothing(self):
         self.assertEqual(body_sense.feelings(_sense(stage=0.0)), [])
@@ -286,7 +286,7 @@ class NoLeakGuardTest(unittest.TestCase):
         self.assertEqual(bad, [])
 
     def test_her_own_body_may_be_named(self):
-        """不能为了「不直接」退回含糊：场景句里必须出现她自己的部位。"""
+        """不能为了「不直接」退回含糊：场景句里必须有身体/情绪落点。"""
         phrases = self._all_phrases()
         hits = [text for text in phrases if any(w in text for w in HER_OWN_PARTS)]
         self.assertTrue(hits, "体感层没有说出任何身体部位")
@@ -349,7 +349,7 @@ class CollectIsReadOnlyTest(unittest.TestCase):
         self.assertEqual(sense.site, 1)
         self.assertGreater(sense.depth_cm, 0.0)
         self.assertGreater(sense.cap_cm, 0.0)
-        self.assertEqual(body_sense._pace(sense), "动静还没停，心跳得厉害")
+        self.assertEqual(body_sense._pace(sense), "还没平下来，心跳得厉害")
 
 
 class DeltaTest(unittest.TestCase):
@@ -475,7 +475,7 @@ class PresenceWiringTest(unittest.TestCase):
         line = self._line(core)
         self.assertIn("；", line)
         self.assertIn(body_sense._DELTA_HARDER, line)
-        self.assertEqual(line.count("比刚才"), 1, "变化句只报一个方向")
+        self.assertEqual(line.count(body_sense._DELTA_HARDER), 1, "变化句只报一个方向")
 
     def test_leaving_the_scene_stops_reporting_changes(self):
         core = _core()

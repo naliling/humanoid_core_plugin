@@ -1369,7 +1369,7 @@ class PromptBuilder:
         if libido < libido_min:
             tails.append("还没到会想那件事的程度")
         elif diff >= 2.0:
-            tails.append("身上有点热，下面也有一点湿")
+            tails.append("身上有点热，心里有点乱")
         elif diff >= 1.0:
             tails.append("比平常想要一点")
         if energy_gap > 0.0:

@@ -152,8 +152,14 @@ class Bands(unittest.TestCase):
             for bad in ("进入", "插入", "高潮", "射", "要不要"):
                 self.assertNotIn(bad, w, f"「{w}」写了不该在这层出现的东西")
         joined = "".join(texts)
-        for organ in ("小腹", "下面", "里面", "那里"):
-            self.assertIn(organ, joined, f"身体表达里缺了「{organ}」这一路词")
+        # 4.3.2 起不再写具体部位与体液，但必须仍有「身体感受」的载体。
+        parts = ("身上", "心里", "腰", "腿", "呼吸", "心口")
+        self.assertGreaterEqual(
+            sum(1 for p in parts if p in joined), 2,
+            f"身体表达里缺了感受载体：{joined!r}",
+        )
+        for bad in ("湿", "胀", "撑", "内裤", "腿根", "入口", "发酸", "合不拢"):
+            self.assertNotIn(bad, joined, f"身体表达里仍有「{bad}」")
 
 
 class EndToEnd(unittest.TestCase):
