@@ -15,6 +15,15 @@
 >
 > ⚠️ 每次更新都有可能带来默认值变化，更新后请留意一下配置项~
 
+## v4.3.3 — 市场版 README 标注 Pro 分区（2026-12-06）
+
+- **README 与 metadata 明确这是两半中的哪一半。** 改动：市场版 README 顶部加「版本分区」块，写明本仓库插件 ID `astrbot_plugin_humanoid_core`、Pro 版仓库 `humanoid_core_pro` 与插件 ID `astrbot_plugin_humanoid_pro`；metadata 的 desc 末段同步声明两版二选一安装、数据目录不同。原因：Pro 版分叉发布后，从市场或 GitHub 进来的用户容易装错版本或同时装两版。理由：只改文档与 metadata 描述，不动任何运行逻辑与配置。边界：README 的指令表与徽章不受影响；旧配置不需要迁移。
+
+### 测试
+
+- 文档改动后全量重跑：`python -m unittest discover -s tests -t .` → RAN 3624 / FAIL 0 / ERR 0 / skipped 1（244.97 秒）。
+- 未跑：真机 AstrBot 的插件市场页面渲染（本机无法代替）。
+
 ## v4.3.2 — 市场版：插件不再自带直接描述（2026-12-06）
 
 **改的**

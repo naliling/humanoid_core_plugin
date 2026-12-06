@@ -9,7 +9,7 @@ desc: |
   亲密场景默认关闭，需要时再开。群聊只对已有档案的人更新情绪，节奏更宽。长期记忆仍由专门的记忆插件负责。
 
   本插件是两半中的市场版：注入文案不写直接描写的词。保留完整表达的那一半是 Pro 版（插件 ID astrbot_plugin_humanoid_pro，仓库 https://github.com/naliling/humanoid_core_pro）；两版二选一安装，数据目录不同。
-version: 4.3.2
+version: 4.3.3
 author: 娜莉灵
 repo: https://github.com/naliling/humanoid_core_plugin
 astrbot_version: ">=4.24.0"
