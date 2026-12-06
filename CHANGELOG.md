@@ -15,6 +15,15 @@
 >
 > ⚠️ 每次更新都有可能带来默认值变化，更新后请留意一下配置项~
 
+## v4.3.4 — 两版说明补全与共用数据目录（2026-12-06）
+
+- **README 与 metadata 说明两个版本为什么存在、Pro 版差异与对方仓库地址。** 改动：README 顶部在「版本分区」块后补两段——两版为什么拆开、Pro 版与市场版的差别只在表达层、Pro 版仓库与插件 ID；metadata 的 desc 同步补「为什么分成两版」与两版共用数据目录的说明。原因：从市场或 GitHub 进来的用户分不清两版，可能装错或同时装两个。理由：只改文档与 metadata 描述，不动运行逻辑与配置。边界：两版状态机与安全判定完全一致，差异只在注入文案。
+- **README 同步说明 Pro 版数据目录已与市场版共用。** 改动：README 写明 Pro 版 4.3.3 起状态写在 `data/plugin_data/humanoid_core/`（与市场版同一份），从市场版换到 Pro 或换回时身体、情绪、关系、日程直接接上；Pro 4.3.2 及更早的数据在首次启动时自动迁移、旧目录保留。原因：用户换版本时不想重新养一遍。理由：两版状态结构一致，共用目录是最直接的接续方式。边界：本版（市场版）无需迁移；AstrBot 面板配置仍按插件 ID 分开存储。
+
+### 测试
+
+- 文档与 metadata 改动后全量：`python -m unittest discover -s tests -t .` → RAN 3624 / FAIL 0 / ERR 0 / skipped 1（252.22 秒）。
+
 ## v4.3.3 — 市场版 README 标注 Pro 分区（2026-12-06）
 
 - **README 与 metadata 明确这是两半中的哪一半。** 改动：市场版 README 顶部加「版本分区」块，写明本仓库插件 ID `astrbot_plugin_humanoid_core`、Pro 版仓库 `humanoid_core_pro` 与插件 ID `astrbot_plugin_humanoid_pro`；metadata 的 desc 末段同步声明两版二选一安装、数据目录不同。原因：Pro 版分叉发布后，从市场或 GitHub 进来的用户容易装错版本或同时装两版。理由：只改文档与 metadata 描述，不动任何运行逻辑与配置。边界：README 的指令表与徽章不受影响；旧配置不需要迁移。

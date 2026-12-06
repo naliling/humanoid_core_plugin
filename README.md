@@ -1,7 +1,11 @@
 # 人形化核心伴侣
 
 > **📦 版本分区：本仓库是市场版（插件 ID `astrbot_plugin_humanoid_core`）。**
-> **保留完整表达的那一半在 Pro 版：[humanoid_core_pro](https://github.com/naliling/humanoid_core_pro)，插件 ID `astrbot_plugin_humanoid_pro`。两边数据目录不同，建议只启用一个。**
+> **保留完整表达的那一半在 Pro 版：[humanoid_core_pro](https://github.com/naliling/humanoid_core_pro)，插件 ID `astrbot_plugin_humanoid_pro`。两版共用同一份数据目录，建议只启用一个。**
+
+**为什么会有两个版本？** 这个插件有两条分发路线，本仓库走插件市场，按公开分发的展示规范收敛了注入文案的写法；另一条是 Pro 版仓库，面向自行部署的场景，独立维护、独立发版。两版共用同一套状态机、日程、情绪、关系与安全判定，差别只在文案，功能一致。
+
+**Pro 版和这里有什么不一样？** 差别只在表达层：Pro 版对亲密场景与余韵的注入保留完整措辞，其余行为完全一致。Pro 版仓库 https://github.com/naliling/humanoid_core_pro （插件 ID `astrbot_plugin_humanoid_pro`，数据目录与市场版共用 `plugin_data/humanoid_core/`，换版直接接上）。**两个版本请只装一个**，社交插件会按发现顺序接上先找到的那个。
 
 > **她有身体，有日程，有情绪。**
 > 不是一句人设，是一整天的生活。
@@ -9,7 +13,7 @@
 
 > 我快受不了了 插件弄得好难 没人反馈……没人帮助……没人推荐……问题自己找，方案自己定……再这样……窝要崩了＞︿＜难受……
 
-![version](https://img.shields.io/badge/version-v4.3.2-2563eb?style=flat-square)
+![version](https://img.shields.io/badge/version-v4.3.4-2563eb?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-QQ%20%7C%20AstrBot-2ea44f?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat-square)
 ![license](https://img.shields.io/badge/license-%E7%A7%81%E7%94%A8-blue?style=flat-square)
