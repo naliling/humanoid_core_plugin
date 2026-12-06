@@ -15,6 +15,7 @@ from . import decision as _decision
 from . import experience as _experience
 from . import goals as _goals
 from . import self_model as _self_model
+from . import prompt_blocks as _prompt_blocks
 from . import body_voice as _body_voice
 from . import life_log
 from . import ccb as _ccb
@@ -1784,6 +1785,24 @@ class HumanoidCoreInstance:
             return block
         except Exception as exc:
             self._log.debug(f"{LOG_PREFIX} 自我认知注入失败，本轮跳过: {exc}")
+            return ""
+
+    def prompt_blocks(self, user_id: str, *, text: str = "") -> str:
+        """本轮递给模型的三个固定上下文段（她眼里的自己 / 正在推进的事 / 最近经历的）。
+
+        与 `self_model_block` 是**替代**关系而不是并列：两者说的都是「她认下的认知」和
+        「她的活跃目标」，同时注入就会在同一条消息里说两遍（一遍第三人称带抬头、一遍
+        第一人称）。所以 main.py 里二选一：默认走这里，开关关掉才回到 `self_model_block`。
+
+        失败安全：任何一段取不到数据就整段不输出；这里再兜一层 try/except，
+        「拼 prompt」这条路不许冒异常（三段都是锦上添花，坏了不该影响这轮回复）。
+        """
+        if not bool(getattr(self.config, "prompt_blocks_enabled", True)):
+            return ""
+        try:
+            return _prompt_blocks.render_blocks(self, user_id, text=text)
+        except Exception as exc:
+            self._log.debug(f"{LOG_PREFIX} 固定上下文段拼装失败，本轮跳过: {exc}")
             return ""
 
     def self_panel(self) -> str:

@@ -3559,7 +3559,12 @@ class HumanoidCore(Star):
             # 等于让模型替她定人格，正是这次要避免的反方向。
             self_note = ""
             try:
-                self_note = core.self_model_block(user_id, text=said)
+                # 默认走「三段固定上下文」（她眼里的自己 / 正在推进的事 / 最近经历的）；
+                # prompt_blocks_enabled 关掉就回到老的单段自我认知块，提示词与加这三段之前一致。
+                if bool(getattr(self._config, "prompt_blocks_enabled", True)):
+                    self_note = core.prompt_blocks(user_id, text=said)
+                else:
+                    self_note = core.self_model_block(user_id, text=said)
             except Exception as exc:
                 logger.debug(f"{LOG_PREFIX} 自我认知注入失败，本轮跳过: {exc}")
                 self_note = ""

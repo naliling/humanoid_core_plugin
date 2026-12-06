@@ -48,7 +48,12 @@ KINDS_REAL: Sequence[str] = (
 KIND_PLANNED = "planned"
 KIND_HYPOTHESIS = "hypothesis"
 KIND_GENERATED = "generated"
-KINDS_UNREAL: Sequence[str] = (KIND_PLANNED, KIND_HYPOTHESIS, KIND_GENERATED)
+# 她对自己的回看（「我今天有点不对劲」「我好像越来越在意这个人」）。
+# 与 hypothesis 的分工：hypothesis 猜的是**外面**的事，reflect 看的是**自己**；
+# 两者都不是「发生过」，所以同样归在 KINDS_UNREAL：不参与「真的经历」的门槛，
+# 也不给反思当证据（反思不能拿自己上一次的猜测当地基）。
+KIND_REFLECT = "reflect"
+KINDS_UNREAL: Sequence[str] = (KIND_PLANNED, KIND_HYPOTHESIS, KIND_GENERATED, KIND_REFLECT)
 KINDS: Sequence[str] = KINDS_REAL + KINDS_UNREAL
 
 DEFAULT_MAX_LINES = 4000
@@ -300,7 +305,7 @@ class ExperienceStore:
             KIND_ACTUAL: "真的发生", KIND_ATTEMPT: "试过", KIND_FAILURE: "没成",
             KIND_OBSERVATION: "看到", KIND_CHANGE: "变化",
             KIND_PLANNED: "只是打算", KIND_HYPOTHESIS: "只是猜测",
-            KIND_GENERATED: "生成设定",
+            KIND_GENERATED: "生成设定", KIND_REFLECT: "回看自己",
         }
         lines: List[str] = []
         for rec in rows:
@@ -314,7 +319,8 @@ class ExperienceStore:
 
 __all__ = [
     "KIND_ACTUAL", "KIND_ATTEMPT", "KIND_FAILURE", "KIND_OBSERVATION", "KIND_CHANGE",
-    "KIND_PLANNED", "KIND_HYPOTHESIS", "KIND_GENERATED", "KINDS", "KINDS_REAL",
+    "KIND_PLANNED", "KIND_HYPOTHESIS", "KIND_GENERATED", "KIND_REFLECT",
+    "KINDS", "KINDS_REAL",
     "KINDS_UNREAL", "SRC_CHAT", "SRC_DECISION", "SRC_ACTION", "SRC_MANUAL",
     "ExperienceStore", "owner_tag",
 ]

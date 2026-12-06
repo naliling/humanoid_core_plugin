@@ -16,3 +16,10 @@ if str(_PLUGIN_ROOT) not in sys.path:
 from .astrbot_stub import install as _install_astrbot_stub  # noqa: E402
 
 _install_astrbot_stub()
+
+# 临时目录：整套测试里所有 tempfile.mkdtemp() 都必须落在系统临时目录，
+# 不许在仓库里堆 tmp* 目录（原因与回退规则见 tests/tmpdirs.py 的说明）。
+from . import tmpdirs as _tmpdirs  # noqa: E402
+
+_tmpdirs.pin()
+

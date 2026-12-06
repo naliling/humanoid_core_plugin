@@ -343,6 +343,10 @@ class HumanoidConfig:
     self_promote_min_days: float = 3.0
     goals_max_active: int = 5
     experience_max_lines: int = 4000
+    # 固定上下文段（她眼里的自己 / 正在推进的事 / 最近经历的）：每段 ≤200 token、
+    # 三段合计 ≤600 token。关掉 = 三段全不注入，提示词与加这三段之前**逐字一致**
+    # （老配置文件里没有这个键 → 读出来是默认 True，不需要迁移）。
+    prompt_blocks_enabled: bool = True
     decisions_max_items: int = 120
     # 注入的 Token 硬预算：超了按显著度从低到高丢句，必需品（时间/称呼/场景）永不丢。
     inject_token_budget: int = 3500
@@ -724,6 +728,7 @@ class HumanoidConfig:
             self_promote_min_days=f("self_promote_min_days", 0.0, 90.0),
             goals_max_active=i("goals_max_active", 1, 20),
             experience_max_lines=i("experience_max_lines", 100, 200000),
+            prompt_blocks_enabled=b("prompt_blocks_enabled"),
             decisions_max_items=i("decisions_max_items", 20, 500),
             # 这一项曾经是 113 个字段里唯一不走 i()/f() 的（直接 int(src.get(...))），
             # 面板里填个 'abc' 或 '3000.0' 就会抛 ValueError 一路冒到 initialize()，
