@@ -121,9 +121,13 @@ def resolve() -> str:
         if _writable(str(path)):
             return str(path)
     # 系统临时目录一个都写不了：退到仓库之外的工作区目录，退出时清掉。
-    _writable(str(_FALLBACK), create=True)
-    atexit.register(shutil.rmtree, str(_FALLBACK), True)
-    return str(_FALLBACK)
+    # 按进程隔离：两个仓库的测试并发跑时会共用同一个兜底目录，先退出的进程把目录
+    # 整个删掉，另一个进程随后的 mkdtemp 全部 FileNotFoundError（实测一整轮 1012 条
+    # 全是这个原因）。各自用 pid 子目录，互不牵连。
+    fallback = _FALLBACK / f"pid{os.getpid()}"
+    _writable(str(fallback), create=True)
+    atexit.register(shutil.rmtree, str(fallback), True)
+    return str(fallback)
 
 
 def pin() -> str:

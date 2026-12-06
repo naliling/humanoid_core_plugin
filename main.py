@@ -54,6 +54,7 @@ from .humanoid.llm import CallGate, LLMGateway, ProviderResolver
 from .humanoid.persona import EMPTY, PersonaSource, legacy_persona_relation_identity, persona_relation_identity
 from .humanoid.role_manager import RoleManager
 from .humanoid.state import StateStore
+from .humanoid.state_audit import log_legacy_role_buckets
 from .humanoid.clock import Clock
 from .humanoid.input_state import InputStateNotifier
 from .humanoid.sibling_chat import SiblingChatGuard
@@ -1651,6 +1652,10 @@ class HumanoidCore(Star):
         # 从已加载的状态初始化一次；之后只在新角色实例创建时增长。
         self._known_roles: set[str] = set()
         self._refresh_known_roles()
+        # 旧 BOT 桶残留自检（只读、不删数据）：绑定人格后 roles[<bot id>] 里的用户
+        # 与 self.basics 再也没有读取路径（role_scope.py:218-247），残留会一直躺在
+        # state.json 里，让文件看起来像「角色叫 A、别名却指向 B」。命中就报一次。
+        log_legacy_role_buckets(self._state_store.data, logger.warning, LOG_PREFIX)
 
         self.resolver = ProviderResolver(context, logger)
         # 闸门建在网关这一层：网关全局只有一份，所有 bot 共用它，
