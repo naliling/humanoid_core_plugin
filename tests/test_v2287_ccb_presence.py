@@ -172,11 +172,11 @@ class InsideTheScene(unittest.TestCase):
         self.assertIn("双方明确同意的虚构亲密模拟", text)
         self.assertIn("满足", text)
         self.assertNotRegex(text, r"\d+/\d+")
-        # #62：场景块里给的是感受词（45 + 40 = 85 → 相位 3「快忍不住了」），
+        # #62：场景块里给的是感受词（45 + 40 = 85 → 相位 3「呼吸有点乱」），
         # 档位名（临界）是面板用的内部刻度，不进上下文。
-        self.assertIn("快忍不住了", text)
+        self.assertIn("呼吸有点乱", text)
         self.assertNotIn("临界", text)
-        self.assertIn("后入", text)
+        self.assertIn("背后", text)
         # v13：次数是系统账本（今日第几次），模型读到只会切回「我在读系统」的元视角。
         self.assertNotIn("今日第 1 次", text)
 

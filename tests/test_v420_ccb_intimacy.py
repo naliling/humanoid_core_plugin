@@ -44,8 +44,8 @@ class BodyInPrompt(unittest.TestCase):
         _mood(core)
         self._scene(core)
         text = core.build_injection("u1")
-        self.assertIn("下面一阵阵发酸", text)
-        self.assertIn("湿得厉害", text)
+        self.assertIn("心里一阵阵发紧", text)
+        self.assertIn("静不下来", text)
 
     def test_the_aftercare_window_carries_the_body_too(self):
         core = _core()
@@ -54,8 +54,8 @@ class BodyInPrompt(unittest.TestCase):
         state["ccb_stage"] = 0.0
         state["ccb_aftercare_until"] = core.now_epoch() + 7000.0
         text = core.build_injection("u1")
-        self.assertIn("下面有点肿", text)
-        self.assertIn("那里还发酸", text)
+        self.assertIn("身上还热着", text)
+        self.assertIn("腿有点软", text)
 
     def test_a_group_gets_the_surface_but_not_the_body(self):
         # 群里不禁：她照样有状态、语气会不一样；但读不出发生了什么。
