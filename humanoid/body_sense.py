@@ -144,7 +144,7 @@ _DELTA_PHRASES = (
 )
 
 # 余韵窗的三档（按还剩多久）。窗口长度来自配置，这里只按比例分档。
-_AFTERCARE_EARLY = "身上还热着，下面有点肿，穴口还发酸"
+_AFTERCARE_EARLY = "身上还热着，下面有点肿，那里还发酸"
 _AFTERCARE_MID = "缓过来一些了，腿还有点软，下面还湿着"
 _AFTERCARE_LATE = "差不多缓过来了，就是有点困，小腹还热着"
 
@@ -274,16 +274,16 @@ def collect(core: Any, user_id: str, now: Optional[float] = None) -> Optional[Se
 
 
 def _organ(sense: Sense) -> str:
-    """她自己的性器官此刻是什么状态——只陈述身体，不写动作、不写对方。"""
+    """她自己的身体此刻是什么状态——只陈述身体，不写动作、不写对方。"""
     if sense.stage <= 0:
         return ""
     if sense.phase >= 4 or sense.satisfy >= _ccb.CCB_SATISFY_FULL:
-        return "穴口还合不太拢，小腹一阵阵发热"
+        return "那里还合不太拢，小腹一阵阵发热"
     if sense.phase == 3:
-        return "小穴一阵阵发酸，下面湿得厉害"
+        return "下面一阵阵发酸，湿得厉害"
     if sense.phase == 2:
-        return "肉穴里被撑得发胀，穴口一圈发烫"
-    return "穴口有点湿，外阴还发着热"
+        return "里面被撑得发胀，入口一圈发烫"
+    return "下面有点湿，还热着"
 
 
 def _fullness(sense: Sense) -> str:

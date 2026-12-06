@@ -152,7 +152,7 @@ class Bands(unittest.TestCase):
             for bad in ("进入", "插入", "高潮", "射", "要不要"):
                 self.assertNotIn(bad, w, f"「{w}」写了不该在这层出现的东西")
         joined = "".join(texts)
-        for organ in ("小腹", "下面", "穴口", "肉穴", "小穴", "外阴"):
+        for organ in ("小腹", "下面", "里面", "那里"):
             self.assertIn(organ, joined, f"身体表达里缺了「{organ}」这一路词")
 
 

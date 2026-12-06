@@ -22,7 +22,7 @@ from tests.test_main_integration import main_module
 
 # 「小腹」单独排除：周期那句「我这两天小腹坠着」是正常身体状态，群里可以有；
 # 这里要抓的是 CCB 场景/欲望那一套器官与湿/胀的话。
-ORGAN_WORDS = ("下面", "穴口", "肉穴", "小穴", "外阴", "想被填满")
+ORGAN_WORDS = ("下面", "穴口", "肉穴", "小穴", "外阴", "做爱", "高潮")
 
 
 class BodyInPrompt(unittest.TestCase):
@@ -44,8 +44,8 @@ class BodyInPrompt(unittest.TestCase):
         _mood(core)
         self._scene(core)
         text = core.build_injection("u1")
-        self.assertIn("小穴一阵阵发酸", text)
-        self.assertIn("下面湿得厉害", text)
+        self.assertIn("下面一阵阵发酸", text)
+        self.assertIn("湿得厉害", text)
 
     def test_the_aftercare_window_carries_the_body_too(self):
         core = _core()
@@ -55,7 +55,7 @@ class BodyInPrompt(unittest.TestCase):
         state["ccb_aftercare_until"] = core.now_epoch() + 7000.0
         text = core.build_injection("u1")
         self.assertIn("下面有点肿", text)
-        self.assertIn("穴口还发酸", text)
+        self.assertIn("那里还发酸", text)
 
     def test_a_group_gets_the_surface_but_not_the_body(self):
         # 群里不禁：她照样有状态、语气会不一样；但读不出发生了什么。
