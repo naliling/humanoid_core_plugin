@@ -1,33 +1,21 @@
-# 私用许可（All Rights Reserved）
+MIT License
 
-版权所有 © 2026 娜莉灵（naliling）。保留所有权利。
+Copyright (c) 2026 娜莉灵 (naliling)
 
-本插件「人形化核心伴侣」（插件 ID：astrbot_plugin_humanoid_core）由作者公开分享，
-仅授权个人私下使用。本许可不是开源许可证。
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-## 一、授权范围
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-1. 你可以在自己的 AstrBot 实例中安装、运行本插件，并按自己的需要修改本地配置；
-2. 你可以为了个人使用而修改本插件源代码，修改后的版本供你个人私用或者可以将其提交PR；
-3. 你可以把本插件推荐给他人，但请让对方从作者发布的渠道获取。
-
-## 二、限制
-
-未经作者事先书面许可，不得：
-
-1. 再分发本插件，包括但不限于上传到插件市场、网盘、论坛、代码托管平台，
-   或随其他软件、整合包一起打包分发；
-2. 将本插件或其修改版用于商业用途，包括出售、租赁、付费定制、按次收费服务等；
-3. 移除或改写本文件及源码中的版权声明、作者信息；
-4. 以作者名义发布本插件，或声称获得作者授权。
-
-## 三、免责声明
-
-本插件按「现状」提供，不附带任何明示或暗示的担保。作者不对使用本插件造成的
-任何直接或间接损失承担责任。使用前请自行备份数据，并遵守你所在平台的规则与
-当地法律法规。
-
-## 四、其他
-
-作者保留将来调整授权方式的权利；已经按本许可取得的个人使用权利不受影响。
-如需再分发、商用或其他授权，请先联系作者。
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
