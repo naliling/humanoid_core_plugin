@@ -15,6 +15,15 @@
 >
 > ⚠️ 每次更新都有可能带来默认值变化，更新后请留意一下配置项~
 
+## v4.3.9 — 仓库页不再展示授权标识（2026-12-08）
+
+- **README 里的授权标识全部移除。** 改动：`README.md` 顶部的 license 徽章图片行与文末「## License」整节（含其前后的分隔线）一并删除，全文不再出现任何授权字样；版本徽章同步刷新到本版。原因：仓库页需要只讲功能，不展示授权说明。理由：展示与授权本身是两件事——仓库根的 `LICENSE` 文件保留完整的 MIT 条款，删掉的只是 README 上那行徽章和那段说明文字，授权范围与再分发条件一字未变。边界：`LICENSE` 文件本身保留；`CHANGELOG` 历史条目里 v3.x 关于授权变更的记载按历史保留、不追改；发布包里本来就不含 `README.md` 与 `LICENSE`，所以装到 AstrBot 里的文件与行为完全不变。
+
+### 测试
+
+- 全量 `python -m unittest discover -s tests -t .` → RAN 3676 / FAIL 0 / ERR 0 / skipped 1（275.14 秒）
+- 未跑：真机 AstrBot 里加载本包并触发主动消息（本次只改 README 文档，不改任何运行代码）。
+
 ## v4.3.8 — 跟得上 AstrBot 4.30 的人格接口（2026-12-07）
 
 - **4.30 上会话人格不再失效。** 改动：`humanoid/persona.py` 新增 `_call_persona_resolver()`，在调用 `persona_manager.resolve_selected_persona` 前用 `inspect.signature` 对照签名过滤参数，只传它认识的键；`resolve_persona()` 里原来固定传四个 kwarg 的调用改走它。原因：AstrBot 4.30 把这个接口收成 keyword-only 的 `(umo, platform_name)`，`conversation_persona_id` / `provider_settings` 已删除，原样传四个 kwarg 会抛 `TypeError`；`resolve_persona()` 外层把它吞掉后回落到 `get_default_persona_v3()`，真机现象是「给某个会话绑的人格失效、整段日程与表达退回默认人格」，日志无任何线索。理由：按签名自适应而不是判断 AstrBot 版本号——老版本仍要 `conversation_persona_id`，新版本才是三元组，按签名走两边都能跑。边界：取不到签名时退回老的四参调用；`**kwargs` 实现照旧全传；`NO_PERSONA_MARKER` 哨兵判断与「无 umo 时用占位 `"::"`」的行为一行未改。

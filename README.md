@@ -13,10 +13,9 @@
 
 > 我快受不了了 插件弄得好难 没人反馈……没人帮助……没人推荐……问题自己找，方案自己定……再这样……窝要崩了＞︿＜难受……
 
-![version](https://img.shields.io/badge/version-v4.3.4-2563eb?style=flat-square)
+![version](https://img.shields.io/badge/version-v4.3.9-2563eb?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-QQ%20%7C%20AstrBot-2ea44f?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat-square)
-![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
 
 <sub>作者 **娜莉灵** · 显示名 **人形化核心伴侣** · 插件 ID `astrbot_plugin_humanoid_core`（为兼容已安装用户与联动发现保持不变）</sub>
 <sub>运行要求：**AstrBot >4.27.5** · Python 3.10+（更早的版本会被 AstrBot 的版本校验拒绝加载）</sub>
@@ -293,12 +292,6 @@ AstrBot 里的角色人设要先写好——日程语气与生活特质都从这
 ## 更新日志
 
 见 [更新日志](CHANGELOG.md) · 仓库：https://github.com/naliling/humanoid_core_plugin
-
----
-
-## License
-
-本插件采用 [MIT 许可证](LICENSE) 授权：可以自由使用、修改与再分发，也可以用于商业用途，只需保留版权与许可声明。版权所有 © 2026 娜莉灵（naliling）。完整条款见 [LICENSE](LICENSE)。
 
 ---
 
