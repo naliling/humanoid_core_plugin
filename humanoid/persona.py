@@ -16,6 +16,7 @@ persona_id）按 ``platform_id::`` 路由到具体角色（core/umop_config_rout
 
 from __future__ import annotations
 
+import inspect
 import time
 import unicodedata
 from dataclasses import dataclass, field
@@ -141,6 +142,43 @@ async def _conversation_persona_id(context: Any, umo: str) -> Optional[str]:
         return None
 
 
+async def _call_persona_resolver(
+    resolver: Any,
+    *,
+    umo: str,
+    conversation_persona_id: Optional[str],
+    platform_name: str,
+    provider_settings: Any,
+) -> Any:
+    """按 AstrBot 实际版本的签名调用 resolve_selected_persona。
+
+    AstrBot 4.30 起该方法收成 keyword-only 的 (umo, platform_name)：会话人格改由
+    它自己从 conversation_manager 里读；4.30 之前则是 (umo, conversation_persona_id,
+    platform_name, provider_settings) 四件套。老代码把四个 kwarg 全传过去，4.30 上
+    会抛 TypeError 被外层 except 吞掉，于是会话级人格静默退回全局默认。这里按签名
+    过滤参数，两代 AstrBot 走同一条调用点。
+    """
+    try:
+        params = inspect.signature(resolver).parameters
+    except (TypeError, ValueError):
+        # 内建对象或装饰过的可调用对象拿不到签名：退回老的四参数形态。
+        params = {}
+    accepts_var_kw = any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
+    candidates = {
+        "umo": umo,
+        "conversation_persona_id": conversation_persona_id,
+        "platform_name": platform_name,
+        "provider_settings": provider_settings,
+    }
+    if accepts_var_kw or not params:
+        kwargs = dict(candidates)
+    else:
+        kwargs = {k: v for k, v in candidates.items() if k in params}
+    return await resolver(**kwargs)
+
+
 async def resolve_persona(context: Any, umo: str = "") -> Persona:
     """解析该会话来源上真正生效的人格。拿不到时返回空 Persona 而不抛错。"""
     mgr = getattr(context, "persona_manager", None)
@@ -151,7 +189,8 @@ async def resolve_persona(context: Any, umo: str = "") -> Persona:
     resolver = getattr(mgr, "resolve_selected_persona", None)
     if resolver is not None:
         try:
-            resolved = await resolver(
+            resolved = await _call_persona_resolver(
+                resolver,
                 umo=umo or "::",
                 conversation_persona_id=conv_persona_id,
                 platform_name="",
@@ -159,7 +198,9 @@ async def resolve_persona(context: Any, umo: str = "") -> Persona:
             )
         except Exception:
             resolved = None
-        # 返回 (persona_id, persona, force_applied_id, use_webchat_default)
+        # 旧版返回 (persona_id, persona, force_applied_id, use_webchat_default)；
+        # 4.30 起是 (persona_id, persona, use_webchat_special_default) 三元组。
+        # 下面只依赖第 1、2 位，对两种形状都成立。
         # 哨兵检查**先看第一个元素**，不看长度与形状：返回值形状一变（列表、1 元组、
         # 或直接给一个 persona_id 字符串），原来那句 `len(resolved) >= 2` 就会把哨兵
         # 整个绕过去，于是「这个会话显式不用人格」被静默换成默认人格——含义正好相反。

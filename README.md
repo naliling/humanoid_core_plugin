@@ -19,7 +19,7 @@
 ![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
 
 <sub>作者 **娜莉灵** · 显示名 **人形化核心伴侣** · 插件 ID `astrbot_plugin_humanoid_core`（为兼容已安装用户与联动发现保持不变）</sub>
-<sub>运行要求：**AstrBot 4.24.0+** · Python 3.10+（更早的版本会被 AstrBot 的版本校验拒绝加载）</sub>
+<sub>运行要求：**AstrBot >4.27.5** · Python 3.10+（更早的版本会被 AstrBot 的版本校验拒绝加载）</sub>
 
 ---
 
@@ -96,7 +96,7 @@
 
 AstrBot「本地安装 zip」**不覆盖同名目录**：装过旧版先卸载（**不要勾**「删除配置」「删除数据」），再上传新 zip。
 
-需要 AstrBot **4.24.0** 及以上：更早的版本会被 AstrBot 的版本校验直接拒绝加载（官方声明的最低版本就是真实 API 下限）。
+需要 AstrBot **>4.27.5**：更早的版本会被 AstrBot 的版本校验直接拒绝加载（官方声明的最低版本就是真实 API 下限）。
 
 官方声明支持平台：`aiocqhttp`（QQ / NapCat）与 `qq_official`；其他 AstrBot 平台理论可用但未逐一验证，其中「正在输入」只在 NapCat 生效。
 

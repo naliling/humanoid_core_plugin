@@ -15,6 +15,17 @@
 >
 > ⚠️ 每次更新都有可能带来默认值变化，更新后请留意一下配置项~
 
+## v4.3.8 — 跟得上 AstrBot 4.30 的人格接口（2026-12-07）
+
+- **4.30 上会话人格不再失效。** 改动：`humanoid/persona.py` 新增 `_call_persona_resolver()`，在调用 `persona_manager.resolve_selected_persona` 前用 `inspect.signature` 对照签名过滤参数，只传它认识的键；`resolve_persona()` 里原来固定传四个 kwarg 的调用改走它。原因：AstrBot 4.30 把这个接口收成 keyword-only 的 `(umo, platform_name)`，`conversation_persona_id` / `provider_settings` 已删除，原样传四个 kwarg 会抛 `TypeError`；`resolve_persona()` 外层把它吞掉后回落到 `get_default_persona_v3()`，真机现象是「给某个会话绑的人格失效、整段日程与表达退回默认人格」，日志无任何线索。理由：按签名自适应而不是判断 AstrBot 版本号——老版本仍要 `conversation_persona_id`，新版本才是三元组，按签名走两边都能跑。边界：取不到签名时退回老的四参调用；`**kwargs` 实现照旧全传；`NO_PERSONA_MARKER` 哨兵判断与「无 umo 时用占位 `"::"`」的行为一行未改。
+- **返回值形状两代并存也安全。** 改动：`resolve_persona()` 仍只取返回值的前两位（人格 id、人格对象），第 3 位不再当强制 id 使用，注释改写为「旧版四元组 / 4.30 三元组，只用第 1、2 位」。原因：4.30 第 3 位是 `use_webchat_special_default`（bool），老代码按「第 3 位是哨兵标记或强制 id」处理的假设在 4.30 上不成立。理由：第 1、2 位两代语义一致，只依赖它们即可，不需要区分版本。边界：老版本的四元组行为不变。
+- **最低 AstrBot 版本抬到 >4.27.5。** 改动：`metadata.yaml` 的 `astrbot_version` 由 `>=4.24.0` 改为 `>4.27.5`，README 的徽章行与运行要求两处同步改写。原因：兼容面是在 4.30 上逐项核对的，低于 4.27.5 的组合不再纳入维护与验证范围；AstrBot 加载插件时用 PEP 440 校验这条声明，不满足会直接拒绝加载。理由：严格大于把 4.27.5 本身排除在外，避免刚好等于下限的构建被放进来。边界：装在更低版本上的用户会看到加载被拒；README 与 CHANGELOG 里 v3.0.0 提到的 4.24.0 属历史记录，按历史保留。
+
+
+### 测试
+
+- 新增 `tests/test_v438_persona_compat.py` 5 条：老四参 / 4.30 两参 keyword-only / `**kwargs` 三种签名都真的被调用；4.30 只收到 `umo` 与 `platform_name`；老签名仍收到 `conversation_persona_id`；空 umo 传占位 `"::"`；哨兵仍返回 `NO_PERSONA` 且不回落默认人格。
+- 全量 `python -m unittest discover -s tests -t .` → RAN 3676 / FAIL 0 / ERR 0 / skipped 1（762.66 秒）。未跑：真机 AstrBot 4.30 里会话绑定人格后的实际表达与日程（本机只能验证参数与返回值形状）。
 ## v4.3.7 — 启动时报告「旧 BOT 角色桶里的残留数据」（2026-12-07）
 
 - **启动自检报告旧 BOT 桶残留。** 改动：新增 `humanoid/state_audit.py`，在 `main.py` 状态加载完成、插件宣告加载成功之前跑一次只读自检：某个非人格键（例如落在旧 BOT QQ 号下的桶）已被 `persona_role_aliases` 指向某个人格，而它自己仍留着用户条目或 `self.basics` 里的旧身份时，按 `[humanoid_core] 旧角色桶残留：<id>（旧身份「…」，N 个用户条目）已被别名表指向<标签>（persona-id:…）；现行读取只走人格桶，这些残留不会被采信。插件不自动删除，确认无用可手动清理。` 打一条警告。原因：v6 起绑定人格后 `RoleScope._users()` 一律读 `persona_relations`，旧桶的 `users` 与 `self.basics` 不再有任何读取路径（`humanoid/role_scope.py:218-247`）；而迁移（`role_scope.bind_persona`）只把用户搬进人格桶、不删旧桶，真机 `state.json` 里因此同时存在 `roles["3989477337"].self.basics.name = 阿莉娜` 与 `role_accounts["3989477337"] = persona-id:娜莉灵`，排查时会被误判成数据串了或丢了，日志里却没有任何线索。理由：绑定后只认人格桶是既定的读取边界，能安全做的只有把事实说出来；自检纯只读——不删除、不改写、不标脏，旧桶是否还有用属于用户对历史数据的所有权。边界：只报「已被别名指向人格」的桶——没有被别名指向的 BOT 桶（单 bot、未接人格的部署）仍是它自己的读取路径，里面的用户不是残留；别名指向多个人格时逐个列出；自检自身或 logger 抛异常一律吞掉，不能让插件起不来。
