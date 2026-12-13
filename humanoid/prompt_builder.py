@@ -28,6 +28,7 @@ from . import clock as _clock
 from . import body_sense as _body_sense
 from . import body_voice as _body_voice
 from . import injection as _injection
+from . import intimate_bridge as _intimate
 from . import species as _species
 from . import life_log
 from . import relstage
@@ -552,6 +553,7 @@ class PromptBuilder:
                 (self._emotion_line(user_id, interest, agency, is_group), 8.5, _meta("emotion")),
                 # ccb 常驻状态：不参与上一行的"每轮一条"竞争，显著度单独给高。
                 (self._ccb_presence_line(user_id, is_group), 9.5, _meta("ccb_presence")),
+                (self._intimate_scene_line(user_id, is_group), 9.2, _meta("intimate_scene")),
                 (
                     self._sentence(
                         self._feelings_lines(max_items=1, threshold=0.7, text=text,
@@ -1029,6 +1031,68 @@ class PromptBuilder:
     # 「刚换过姿势」的判定窗口（秒）。姿势是场景内的事件，十分钟内换的还叫"刚换过"，
     # 半小时前换的再写"刚"就是假话。
     CCB_POSE_RECENT_SECONDS = 600.0
+
+    def _intimate_scene_line(self, user_id: str, is_group: bool = False) -> str:
+        """场内推进那半句：现在多热、谁先到、还剩多少力气、有没有触到软肋。
+
+        与 `_ccb_presence_line` 是两个层次，不合并：
+
+        - ccb 那句说「她是在场景里、还是只是有点想」——**准入门槛**的位置；
+        - 这一句说「场里现在走到哪一步」——**场内数值**的位置。
+
+        以前只有前者，于是场景里每一轮注入都一模一样：她进来了，然后就没有然后了。
+        模型看不到「她已经到过一次、体力见底、还想要」，只能自己按人设编——
+        编得对不对全看运气。这一句补的就是这段空白。
+
+        三条纪律：
+
+        1. **只给档位不给读数。** 「临近高潮」不是「89.25%」——百分数进上下文，
+           模型会把它当绩效指标解释，还可能原样念给用户听（源项目也是这么定的）。
+        2. **群里只说「她今天有点不对」。** 场地与次数一律不进群聊注入。
+        3. **任何异常返回空串。** 少一句远好过整块注入消失。
+
+        开关关掉 / 没开 ccb / 不在场景里，全部返回空串。
+        """
+        try:
+            cfg = self.config
+            if not bool(getattr(cfg, "intimate_enabled", False)):
+                return ""
+            # 安全闸与性别闸：与 `_ccb_presence_line` / `ccb.evaluate` 同一口径。
+            # 场景进行中换人设是真实路径——同意状态仍是 ACTIVE，只看 consent 会把
+            # 上一份人设的场内数值继续喂给新人格（未成年 / 血缘 / 男性人设）。
+            persona_prompt = self._persona_prompt_text()
+            if _ccb.safety_block(persona_prompt) or not _ccb.looks_female(persona_prompt):
+                return ""
+            if not _ccb.allowed_for(cfg, user_id):
+                return ""
+            scope = getattr(self._core, "_scope", None)
+            if scope is None:
+                return ""
+            consent = _as_number(scope.peek_user(user_id, "ccb_consent_state", 0.0), 0.0)
+            if consent < _ccb.CONSENT_ACTIVE:
+                return ""
+            cstate = scope.peek_user(user_id, "desire_climax")
+            if not isinstance(cstate, dict) or not cstate:
+                return ""
+            event = {
+                "event": _intimate.climax.current_phase(cstate),
+                "climax_count": int(_as_number(cstate.get("climax_count"), 0.0)),
+                "arousal": _as_number(cstate.get("arousal"), 0.0),
+                "first_finisher": str(cstate.get("first_finisher") or ""),
+                "rematch_active": bool(cstate.get("rematch_active")),
+                "fish_wants_more": bool(cstate.get("fish_wants_more")),
+                "started": bool(cstate.get("started")),
+                "stamina": _as_number(cstate.get("stamina"), 100.0),
+                "stamina_pct": _as_number(cstate.get("stamina"), 100.0),
+            }
+            if is_group:
+                # 群里只到「有点不对劲」：不点阶段、不报次数、不提体力。
+                return "她今天有点心不在焉、状态和平时不太一样"
+            return _intimate.prompt_hint(
+                {}, event, pace=_intimate.pace_of(cfg)
+            ) or ""
+        except Exception:
+            return ""
 
     def _ccb_presence_line(self, user_id: str, is_group: bool = False) -> str:
         """她此刻的欲望在什么位置、在不在亲密场景里——每轮一句**常驻**事实。
@@ -2296,6 +2360,7 @@ class PromptBuilder:
         # 睡着时也要知道她的欲望/场景位置：ccb 的进门条件里没有"睡着"这一条，
         # 她可以人在睡而状态在推进，模型不知道就会把两种事实读成互斥。
         sents.append((self._ccb_presence_line(user_id, is_group), 9.5, _meta("ccb_presence")))
+        sents.append((self._intimate_scene_line(user_id, is_group), 9.2, _meta("intimate_scene")))
         situ = self._behavior_lines(
             user_id, events, agency,
             with_previous=self.config.last_interaction_mode == "with_last_msg",
@@ -2410,6 +2475,7 @@ class PromptBuilder:
         # 每轮都写：她欲望在什么位置、在不在场景里/余韵里（显著度高于别的句子，
         # 且与上一行的"一条"竞争无关——那条可能就是非 ccb 的情绪）。
         sents.append((self._ccb_presence_line(user_id, is_group), 9.5, _meta("ccb_presence")))
+        sents.append((self._intimate_scene_line(user_id, is_group), 9.2, _meta("intimate_scene")))
 
         situ = self._behavior_lines(
             user_id, events, agency,
@@ -2515,6 +2581,7 @@ class PromptBuilder:
         sents.append((self._emotion_line(user_id, interest, agency, is_group), 8.5, _meta("emotion")))
         # 与 medium 档同一句：每轮都让模型看见她欲望的位置/在不在场景里。
         sents.append((self._ccb_presence_line(user_id, is_group), 9.5, _meta("ccb_presence")))
+        sents.append((self._intimate_scene_line(user_id, is_group), 9.2, _meta("intimate_scene")))
         situ = self._behavior_lines(
             user_id, events, agency,
             with_previous=self.config.last_interaction_mode == "with_last_msg",

@@ -36,6 +36,7 @@ INT_SETTING_RANGES: dict[str, tuple[int, int]] = {
 INJECT_MODES = ("medium", "full", "mood_only")
 ENVIRONMENT_MODES = ("both", "private", "group")
 CCB_LEAD_MODES = ("auto", "her", "him")
+INTIMATE_PACES = ("slow", "normal", "fast", "instant")
 CYCLE_STYLES = ("default", "simple")
 LAST_INTERACTION_MODES = ("simple", "with_last_msg")
 
@@ -435,6 +436,62 @@ class HumanoidConfig:
     # 名单补的是后者：朋友养到 50 好感就自动解锁，还得在状态页看见亲近欲和
     # 差值，是件很难解释的事。
     ccb_allowed_users: tuple[str, ...] = ()
+
+    # ── 场内亲密推进（源自 astrbot_plugin_fish_heart v0.5.8，MIT, © 2026 LLL / Vivy33）──
+    #
+    # 与 ccb 的分工：ccb 判「能不能、允不允许、到哪一档」，这一层判「场上现在多热、
+    # 谁先到、还有多少力气、哪几处是软肋」。默认关：它必须 ccb 同时开着才有意义
+    # （桥接层第一道闸就是 ccb 的同意状态），单独打开什么都不会发生。
+    intimate_enabled: bool = False
+    # 场内节奏：slow 慢热 / normal 适中 / fast 偏快 / instant 一触即潮。
+    intimate_pace: str = "normal"
+    # 敏感偏好池：38 项（16 触碰 / 10 语气 / 12 场景），按人自动抽定 2+2+2。
+    # 关掉 = 只有兴奋度与体力，没有软肋层。
+    intimate_traits_enabled: bool = True
+    # 人格级偏好指定（如「触碰:耳垂,锁骨；场景:浴室水汽」）。空 = 自动抽定。
+    intimate_traits_spec: str = ""
+    # 是否允许选 instant 档。关掉时配置填了 instant 也按 normal 走：
+    # 那一档的体验强度与其它三档不在同一量级，值得一个单独的确认动作。
+    intimate_pace_instant: bool = False
+    # ── 认主（源自 astrbot_plugin_master_aware v4.6.0，MIT, © 2026 大肥鱼）──
+    #
+    # 模型看不到发送者 QQ，人设里写「主人是 xxx」只让它知道存在一个主人，
+    # 不知道眼前这个人是不是。这一层在每轮请求里补上那句是非题。默认关：
+    # 开着但名单为空时同样不生效（名单是它唯一的输入）。
+    master_enabled: bool = False
+    # 主人 ID 名单（纯数字）。多平台用自己的平台 ID：填不对等于没填，
+    # 这也是为什么非数字一律被丢弃而不是「尽力匹配」。
+    master_qq: tuple = ()
+    # 对主人的称呼。「主人」之外常用「爸爸」「头儿」——改这里，防冒充与
+    # 被问判定按同一个称呼走，不需要改关键词表。
+    master_title: str = "主人"
+    # 除名单外的人自称主人不算数。
+    master_impersonation_guard: bool = True
+    # 非主人自称主人时注入纠正。
+    master_deny_claim: bool = True
+    # 被问「你是谁的主人 / 我是谁」时如实回答。
+    master_answer_question: bool = True
+    # 主人记忆：把关于主人的事存进状态，每轮按关键词最多贴 1 条。
+    master_memory_enable: bool = True
+    # 称呼轮换：`master_alias_pool` 里按认识天数轮着来；关掉就一直用 title。
+    master_alias_enable: bool = False
+    master_alias_pool: tuple = ()
+    # 久别重逢：隔 N 天没说话，可以自然提一句。
+    master_absence_enable: bool = True
+    master_absence_days: int = 3
+    # 认主纪念日（第 100 / 365 / 730 / 1000 天）。
+    master_anniversary_enable: bool = True
+    # 暗号：对不同的人用不同语气，默认关。
+    master_password_enable: bool = False
+    master_password_word: str = ""
+    master_password_note: str = ""
+    # 护短：有人 @ 主人且语气不客气时按概率护一句，带冷却。默认关。
+    master_defend_enable: bool = False
+    master_defend_probability: float = 0.1
+    master_defend_cooldown_minutes: int = 30
+    master_defend_note: str = ""
+    # 群里被问「主人是谁 / 我是谁」时，在回复末尾 @ 主人（不依赖模型输出）。
+    master_mention_in_group: bool = True
     mood_initial_libido: int = 34
     mood_initial_aggression: int = 28
     mood_affection_override: tuple[str, ...] = ()
@@ -771,6 +828,32 @@ class HumanoidConfig:
             ccb_scene_log_debug=b("ccb_scene_log_debug"),
             ccb_refractory_libido=f("ccb_refractory_libido", 0.0, 30.0),
         ccb_allowed_users=_as_str_tuple(pick("ccb_allowed_users")),
+            intimate_enabled=b("intimate_enabled"),
+            intimate_pace=c("intimate_pace", INTIMATE_PACES),
+            intimate_traits_enabled=b("intimate_traits_enabled"),
+            intimate_traits_spec=s_opt("intimate_traits_spec"),
+            intimate_pace_instant=b("intimate_pace_instant"),
+            # ── 认主 ──
+            master_enabled=b("master_enabled"),
+            master_qq=_as_str_tuple(pick("master_qq")),
+            master_title=s_opt("master_title"),
+            master_impersonation_guard=b("master_impersonation_guard"),
+            master_deny_claim=b("master_deny_claim"),
+            master_answer_question=b("master_answer_question"),
+            master_memory_enable=b("master_memory_enable"),
+            master_alias_enable=b("master_alias_enable"),
+            master_alias_pool=_as_str_tuple(pick("master_alias_pool")),
+            master_absence_enable=b("master_absence_enable"),
+            master_absence_days=i("master_absence_days", 1, 365),
+            master_anniversary_enable=b("master_anniversary_enable"),
+            master_password_enable=b("master_password_enable"),
+            master_password_word=s_opt("master_password_word"),
+            master_password_note=s_opt("master_password_note"),
+            master_defend_enable=b("master_defend_enable"),
+            master_defend_probability=f("master_defend_probability", 0.0, 1.0),
+            master_defend_cooldown_minutes=i("master_defend_cooldown_minutes", 0, 1440),
+            master_defend_note=s_opt("master_defend_note"),
+            master_mention_in_group=b("master_mention_in_group"),
             mood_initial_libido=i("mood_initial_libido", 0, 50),
             mood_initial_aggression=i("mood_initial_aggression", 0, 50),
             mood_affection_override=_as_str_tuple(pick("mood_affection_override")),

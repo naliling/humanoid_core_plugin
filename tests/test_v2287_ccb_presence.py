@@ -458,5 +458,90 @@ class DailyCapRegression(unittest.TestCase):
         )
 
 
+class IntimateSceneLine(unittest.TestCase):
+    """场内推进那句：开关关 / 不在场景 / 群里，都不许漏出数值。
+
+    这条线的失败方式全是静默的——注入多一句少一句不会报错，只会让模型在场景里
+    凭想象编进度，或者在群聊里说出不该出现的细节。
+    """
+
+    def _climax(self, **extra):
+        value = {
+            "started": True, "arousal": 62.0, "climax_count": 1,
+            "stamina": 48.0, "phase": "climb",
+        }
+        value.update(extra)
+        return value
+
+    def test_off_by_default(self):
+        core = _core()
+        _mood(core)
+        self.assertEqual(core.prompt_builder._intimate_scene_line("u1"), "")
+
+    def test_on_without_scene_state_stays_quiet(self):
+        core = _core(intimate_enabled=True)
+        _mood(core)
+        _in_scene(core)
+        # ccb 场景在推进、但没有 desire_climax 这份场内状态：不说话。
+        self.assertEqual(core.prompt_builder._intimate_scene_line("u1"), "")
+
+    def test_without_consent_it_stays_quiet(self):
+        core = _core(intimate_enabled=True)
+        _mood(core)
+        state = _in_scene(core)
+        state["ccb_consent_state"] = 0.0
+        state["desire_climax"] = self._climax()
+        self.assertEqual(core.prompt_builder._intimate_scene_line("u1"), "")
+
+    def test_minor_persona_is_gated(self):
+        """场景进行中换人设：同意状态还在，但未成年/血缘人设不许看到场内数值。"""
+        core = _core(intimate_enabled=True, persona=MINOR)
+        _mood(core)
+        state = _in_scene(core)
+        state["desire_climax"] = self._climax(arousal=90.0)
+        self.assertEqual(core.prompt_builder._intimate_scene_line("u1"), "")
+
+    def test_male_persona_is_gated(self):
+        core = _core(intimate_enabled=True, persona=MALE)
+        _mood(core)
+        state = _in_scene(core)
+        state["desire_climax"] = self._climax(arousal=90.0)
+        self.assertEqual(core.prompt_builder._intimate_scene_line("u1"), "")
+
+    def test_whitelist_denies_the_line(self):
+        core = _core(intimate_enabled=True, ccb_allowed_users=["999"])
+        _mood(core)
+        state = _in_scene(core)
+        state["desire_climax"] = self._climax(arousal=90.0)
+        self.assertEqual(core.prompt_builder._intimate_scene_line("u1"), "")
+
+    def test_group_only_gets_a_vague_hint(self):
+        core = _core(intimate_enabled=True)
+        _mood(core)
+        state = _in_scene(core)
+        state["desire_climax"] = self._climax()
+        line = core.prompt_builder._intimate_scene_line("u1", is_group=True)
+        self.assertTrue(line)
+        self.assertNotRegex(line, r"\d")
+
+    def test_private_scene_speaks_without_readings(self):
+        core = _core(intimate_enabled=True)
+        _mood(core)
+        state = _in_scene(core)
+        # 78 是「临近高潮」的阈值：到了这一档提示词才有话可说。
+        state["desire_climax"] = self._climax(arousal=90.0)
+        line = core.prompt_builder._intimate_scene_line("u1")
+        self.assertTrue(line)
+        self.assertNotRegex(line, r"\d")
+
+    def test_the_line_reaches_the_prompt(self):
+        core = _core(intimate_enabled=True)
+        _mood(core)
+        state = _in_scene(core)
+        state["desire_climax"] = self._climax()
+        line = core.prompt_builder._intimate_scene_line("u1")
+        self.assertIn(line, core.build_injection("u1"))
+
+
 if __name__ == "__main__":
     unittest.main()

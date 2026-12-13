@@ -47,7 +47,8 @@ from .humanoid.config import (
     HumanoidConfig,
     plan_default_migrations,
 )
-from .humanoid.diagnostics import config_error_banner, note_reason
+from .humanoid.diagnostics import config_error_banner, note_reason, state_size_lines
+from .humanoid.panel_api import PanelApi
 from .humanoid import closing as _closing
 from .humanoid.engine import HumanoidEngine
 from .humanoid.llm import CallGate, LLMGateway, ProviderResolver
@@ -59,6 +60,7 @@ from .humanoid.clock import Clock
 from .humanoid.input_state import InputStateNotifier
 from .humanoid.sibling_chat import SiblingChatGuard
 from .humanoid import memory_link
+from .humanoid.services import master_aware as _master
 from .humanoid.text_utils import is_placeholder
 
 DATA_SUBDIR = ("plugin_data", "humanoid_core")
@@ -1578,6 +1580,68 @@ def _coerce_setting(key: str, value: str, current: Any) -> Any:
     return text
 
 
+def _field_type_name(key: str) -> str:
+    """配置项的声明类型名（bool / int / float / str / tuple / list / dict）。
+
+    from __future__ 让注解在运行时是字符串，这里只做子串判定：命中顺序必须是
+    bool -> int -> float -> tuple/list/dict -> str，否则 "tuple[str, ...]" 会被
+    当成 str。set 归一成 list：JSON 里没有 set，面板只该看到数组。
+    """
+    field = HumanoidConfig.__dataclass_fields__.get(key)
+    low = str(getattr(field, "type", "") or "").lower()
+    for name in ("bool", "int", "float", "tuple", "list", "dict", "set"):
+        if name in low:
+            return "list" if name == "set" else name
+    return "str"
+
+
+def _typed_setting_value(key: str, value: Any) -> tuple[bool, Any]:
+    """把面板/指令给的值转成配置项声明的类型。返回 (ok, value)。
+
+    面板走 JSON，值已经是 bool/number/list；指令走字符串，要先解析。两条路都得过
+    这一道闸：只有指令那条路有 _coerce_setting 时，面板若直接把字符串写进 int 项，
+    解析层会静默退回默认值，用户看到的是「设了没反应」。
+    """
+    kind = _field_type_name(key)
+    if kind == "bool":
+        if isinstance(value, bool):
+            return True, value
+        text = str(value).strip().lower()
+        if text in ("1", "true", "on", "yes", "开", "是"):
+            return True, True
+        if text in ("0", "false", "off", "no", "关", "否"):
+            return True, False
+        return False, value
+    if kind == "int":
+        try:
+            out = int(value) if isinstance(value, int) and not isinstance(value, bool) else int(float(str(value).strip()))
+        except (TypeError, ValueError):
+            return False, value
+        limits = INT_SETTING_RANGES.get(key)
+        if limits is not None and not (int(limits[0]) <= out <= int(limits[1])):
+            return False, value
+        return True, out
+    if kind == "float":
+        try:
+            out = float(value)
+        except (TypeError, ValueError):
+            return False, value
+        if out != out or out in (float("inf"), float("-inf")):
+            return False, value
+        return True, out
+    if kind in ("tuple", "list"):
+        if isinstance(value, (list, tuple)):
+            return True, list(value)
+        text = str(value).strip()
+        if not text:
+            return True, []
+        parts = re.split(r"[,，、\s]+", text)
+        return True, [part.strip() for part in parts if part.strip()]
+    if kind == "dict":
+        return (True, value) if isinstance(value, dict) else (False, value)
+    return True, str(value)
+
+
 class HumanoidCore(Star):
     def __init__(self, context: Context, config: Any = None) -> None:
         super().__init__(context)
@@ -1586,6 +1650,10 @@ class HumanoidCore(Star):
         self._migrate_defaults(config, data_dir)
         self._config_box = ConfigBox(config)
         self._config_version = 1
+        # 面板审计与导出要拿数据目录；以前它是 initialize 里的局部变量。
+        self._data_dir = data_dir
+        # 网页面板后端：宿主提供 register_web_api 才会真正挂上路由（4.27.5~4.29 没有）。
+        self._panel_api: PanelApi | None = None
 
         self._session: aiohttp.ClientSession | None = None
         self._session_lock = asyncio.Lock()
@@ -1746,6 +1814,175 @@ class HumanoidCore(Star):
         )
         _write_applied_migrations(marker, applied | set(changes))
 
+    def _start_panel(self) -> None:
+        """注册网页面板后端。
+
+        为什么单独一个方法并自己兜住异常：面板只影响网页入口，坏了不该让插件加载
+        失败；4.27.5~4.29 的宿主没有 register_web_api，register 会返回空列表并留
+        一行 info，这里不刷 warning。
+        """
+        self._panel_api = None
+        try:
+            self._panel_api = PanelApi(self, logger, getattr(self, "_data_dir", None))
+            routes = self._panel_api.register(getattr(self, "context", None))
+            logger.info(f"{LOG_PREFIX} 面板接口已注册 {len(routes)} 个: '{", ".join(routes)}'")
+        except Exception as exc:  # noqa: BLE001 - 面板坏了不该让插件加载失败
+            logger.warning(f"{LOG_PREFIX} 面板接口注册失败: {exc}")
+            self._panel_api = None
+
+    def _stop_panel(self) -> None:
+        """摘掉自己这一份面板路由。
+
+        停用（不是重载）时宿主不会清 registered_web_apis，旧 handler 会一直留在表里
+        指向已经停掉的实例。重载时新实例已经注册过同 route，unregister 靠 handler
+        归属判断，不会误删新的那一份。
+        """
+        api = getattr(self, "_panel_api", None)
+        if api is None:
+            return
+        try:
+            dropped = api.unregister(getattr(self, "context", None))
+            if dropped:
+                logger.info(f"{LOG_PREFIX} 面板接口已注销 {dropped} 个")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"{LOG_PREFIX} 注销面板接口失败: {exc}")
+        finally:
+            self._panel_api = None
+
+    def apply_setting(self, key: str, value: Any, label: str = "") -> dict:
+        """写一项配置并立刻生效。**指令与面板共用这一条通道。**
+
+        为什么要有这个方法：面板多出一个设置页，如果它自己写 raw_config + save_config，
+        就会绕过指令路径里的类型校验与「间隔下限不能大于上限」校验——同一个键两条
+        写入路径行为不同，是最难查的那种不一致。
+
+        返回 {"ok", "key", "effective", "saved", "message"}：ok=False 时 message 就是给
+        用户看的原因；ok=True 时 effective 是**解析层生效值**（不一定是用户输入：字符
+        串会被转成声明的类型），面板直接回显它，用户看到的就一定是真在跑的数值。
+        """
+        name = label or str(key)
+        raw_config = self._config_box.raw
+        if not isinstance(raw_config, dict):
+            return {
+                "ok": False,
+                "key": key,
+                "effective": None,
+                "saved": False,
+                "message": "配置不是可写的字典，这次没改。请重启插件后再试。",
+            }
+        known = key in raw_config or key in HumanoidConfig.__dataclass_fields__
+        if not known:
+            return {
+                "ok": False,
+                "key": key,
+                "effective": None,
+                "saved": False,
+                "message": f"不认识这一项 {key}",
+            }
+        current = raw_config.get(key)
+        ok, new_value = _typed_setting_value(key, value)
+        if not ok:
+            limits = INT_SETTING_RANGES.get(key)
+            extra = f"（合法范围 {limits[0]}~{limits[1]}）" if limits is not None else ""
+            return {
+                "ok": False,
+                "key": key,
+                "effective": current,
+                "saved": False,
+                "message": f"「{value}」不是这一项能接受的值{extra}。当前值：{current!r}",
+            }
+        # 间隔是一对：只写下限会让 120 下限 / 60 上限 这种倒置区间成立。面板上是两根
+        # 滑杆，撞车概率远高于指令，所以**两个方向都挡**（旧指令路径只挡了下限）。
+        if key in ("schedule_min_interval_minutes", "schedule_max_interval_minutes"):
+            other_key = (
+                "schedule_max_interval_minutes"
+                if key == "schedule_min_interval_minutes"
+                else "schedule_min_interval_minutes"
+            )
+            try:
+                here, other = int(new_value), int(raw_config.get(other_key))
+                inverted = here > other if key == "schedule_min_interval_minutes" else other > here
+            except (TypeError, ValueError):
+                inverted = False
+            if inverted:
+                if key == "schedule_min_interval_minutes":
+                    detail = f"间隔下限 {here} 不能大于上限 {other}"
+                else:
+                    detail = f"间隔上限 {here} 不能小于下限 {other}"
+                return {
+                    "ok": False,
+                    "key": key,
+                    "effective": current,
+                    "saved": False,
+                    "message": f"{detail}，这次没改。先把对侧改到能容纳它的位置。",
+                }
+        raw_config[key] = new_value
+        saved = True
+        save = getattr(raw_config, "save_config", None)
+        if callable(save):
+            try:
+                save()
+            except Exception as exc:  # noqa: BLE001 - 写盘失败要如实回执，不能装作成功
+                saved = False
+                logger.warning(f"{LOG_PREFIX} 设置写回失败: {exc}")
+        # 所有服务都拿 `lambda: box()` 读配置，换掉内部实例就全链路生效。
+        self._config_box.reload()
+        effective = getattr(self._config, key, new_value)
+        message = f"✅ {name} 已设为 {effective!r}"
+        if not saved:
+            message += "（未能写入配置文件，重启后会回到旧值）"
+        return {
+            "ok": True,
+            "key": key,
+            "effective": effective,
+            "saved": saved,
+            "message": message,
+        }
+
+    def diagnostics_bundle(self, role_id: str = "") -> dict:
+        """诊断页要的那一份东西：与 /拟人 诊断 同一份报告，外加状态体积与配置错误横幅。
+
+        为什么不让面板自己拼：诊断报告是十几节的固定格式，拼第二遍就会与命令输出
+        「同一件事两种说法」。这里只做**取数**，正文由 engine.diagnostics_text 给。
+        任何一项取不到都只影响自己那一段，不让整页打不开。
+        """
+        rid = str(role_id or "").strip()
+        result: dict = {"role_id": rid}
+        core = None
+        try:
+            if rid:
+                core = self.role_manager.get_existing(rid)
+            if core is None:
+                existing = self.role_manager.get_all()
+                core = existing[0] if existing else None
+        except Exception as exc:  # noqa: BLE001 - 取不到实例只影响正文
+            result["core_error"] = f"{type(exc).__name__}: {exc}"
+        if core is not None:
+            result["role_id"] = str(getattr(core, "role_id", rid) or rid)
+            try:
+                result["text"] = self.engine.diagnostics_text(core)
+            except Exception as exc:  # noqa: BLE001 - 与 /拟人 诊断 同样的兜底
+                result["text"] = f"诊断生成失败：{type(exc).__name__}: {exc}"
+            try:
+                result["state_size"] = list(state_size_lines(core) or [])
+            except Exception as exc:  # noqa: BLE001
+                result["state_size"] = [f"状态体积取不到：{type(exc).__name__}: {exc}"]
+            try:
+                scope = getattr(core, "_scope", None)
+                users = getattr(scope, "data", None)
+                if isinstance(users, dict):
+                    raw_users = users.get("users")
+                    if isinstance(raw_users, dict):
+                        result["user_count"] = len(raw_users)
+            except Exception:
+                pass
+        else:
+            result["text"] = "还没有活着的角色实例：先让 bot 收到一条消息再来。"
+        try:
+            result["banner"] = list(config_error_banner(self._config_box.load_error) or [])
+        except Exception as exc:  # noqa: BLE001
+            result["banner"] = [f"配置错误横幅取不到：{type(exc).__name__}: {exc}"]
+        return result
     async def initialize(self) -> None:
         """插件初始化：起落盘循环与各个角色的后台循环（v3.0.0 加失败回滚，P2-02）。
 
@@ -1766,6 +2003,8 @@ class HumanoidCore(Star):
                 if callable(_register):
                     _register(self._flush_intimacy_memory)
             self._refresh_known_roles()
+            # 面板注册放在主链路之后，且自己不抛异常：面板坏了不该让插件加载失败。
+            self._start_panel()
         except Exception as exc:
             logger.warning(f"{LOG_PREFIX} 初始化失败，回滚已启动的资源: {exc}", exc_info=True)
             try:
@@ -1790,6 +2029,7 @@ class HumanoidCore(Star):
         if _ACTIVE_PLUGIN is self:
             _ACTIVE_PLUGIN = None
             _FACADE = None
+        self._stop_panel()
         # P2-01：清理段用 try/finally 保证「状态一定落盘、session 一定关」。
         # 以前任何一步抛错就跳过后续，卸载变成报错事件、这轮状态还可能丢。
         try:
@@ -3573,10 +3813,21 @@ class HumanoidCore(Star):
             except Exception as exc:
                 logger.debug(f"{LOG_PREFIX} 自我认知注入失败，本轮跳过: {exc}")
                 self_note = ""
+            # ─── 认主：这一轮的发送者是谁（源自 astrbot_plugin_master_aware）───
+            # AstrBot 的模型看不到发送者 QQ，人设里写「主人是 xxx」只让它知道
+            # 「存在一个主人」，不知道眼前这个人是不是。这一块回答那一个是非题：
+            # 是主人就给身份与记忆，不是主人就每轮都给一句「ta 不是你的主人」——
+            # 以前只在冒充/被问时才注入，于是普通聊天里模型就按人设把对方当主人。
+            master_note = ""
+            try:
+                master_note = self._master_aware_block(event, core, user_id, said, is_group)
+            except Exception as exc:
+                logger.debug(f"{LOG_PREFIX} 认主注入失败，本轮跳过: {exc}")
+                master_note = ""
             blocks = [
                 block
                 for block in (state_note, injection, closing_note, evidence_note,
-                              psyche_note, psyche_urge, self_note)
+                              psyche_note, psyche_urge, self_note, master_note)
                 if block
             ]
             if blocks:
@@ -3616,6 +3867,57 @@ class HumanoidCore(Star):
             logger.warning(f"{LOG_PREFIX} 注入失败: {e}")
 
 
+
+    def _master_aware_block(self, event, core, user_id: str, text: str, is_group: bool) -> str:
+        """本轮的身份说明块（认主）。空串表示这一层没开或判不出来。
+
+        只在「名单非空且发送者 ID 是纯数字」时才工作：事件来源里有些 ID 是 hash
+        或平台内部 id，拿去比对永远对不上，强行注入只会给出一句错的身份断言。
+        记忆条目借用 core 的 user-state 存储（`master_memory`），不另建文件——
+        一个插件的数据不该散落在两个位置。
+        """
+        cfg = self._config
+        if not bool(getattr(cfg, "master_enabled", False)):
+            return ""
+        masters = _master.normalize_masters(getattr(cfg, "master_qq", ()))
+        if not masters:
+            return ""
+        sender = str(user_id or "").strip()
+        if not sender or not sender.isdigit():
+            return ""
+        now = time.time()
+        try:
+            state = core._scope.user_state("__master_aware__")  # noqa: SLF001
+        except Exception:
+            state = None
+        if not isinstance(state, dict):
+            state = {}
+        try:
+            memories = state.get("master_memory")
+            if not isinstance(memories, list):
+                memories = []
+        except Exception:
+            memories = []
+        if sender in masters:
+            picked = _master.pick_memory(text, memories)
+            return _master.build_master_block(
+                qq=sender, state=state, config=cfg, text=text, now=now, memory_pick=picked
+            )
+        mentions = any(m in text for m in masters)
+        _branch, block = _master.build_non_master_block(
+            qq=sender, masters=masters, config=cfg, text=text,
+            state=state, now=now, mentions_master=mentions,
+        )
+        # 群里被问「主人是谁 / 我是谁」时，@ 由发送钩子拼，这里只留个标记。
+        target = _master.mention_target_qq(
+            branch=_branch, masters=masters, is_group=is_group, config=cfg
+        )
+        if target:
+            try:
+                setattr(event, "_master_mention_qq", target)
+            except Exception:
+                pass
+        return block
 
     # -------------------- LLM 响应钩子 --------------------
 

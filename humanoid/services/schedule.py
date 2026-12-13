@@ -1563,6 +1563,9 @@ def segment_prompt(
         + suspended_block
         + "【怎么决定】\n"
         "1. 身体读数是决策输入：饿到不行就去吃，困到不行就去睡——怎么权衡由你决定。\n"
+        "   吃不必按现实标准：不要求每顿都下厨。泡面、面包、热一下昨天的剩菜、点外卖、楼下买的现成饭都算真的在吃；"
+
+        "   饿了就写她真的在吃东西，不要只写「有点饿了」。\n"
         "2. 一件事做到一半接着做很正常（continue=true）；做很久了、或身体不允许时就换。\n"
         # 「怎么决定」原来只有上面两条，全是「什么时候该换」。这等于只教了它何时停下，
         # 没教它一段能有多短——于是模型把每段都当成一件大事，minutes 天然偏长。
@@ -1575,7 +1578,7 @@ def segment_prompt(
         "   要坐下来做、要出门、要等人的事才写到 1~3 小时；\n"
         "   一个动作不算一件事：喝一口水、看一眼窗外、回一句话撑不起一段，别单独成段——\n"
         "   「把杯子放回厨房」「起身走去客厅」这种过渡动作也一样，并进前后那件事里；\n"
-        "   要么接着上一段（continue），要么写成真的在做的样子（在厨房弄点吃的，而不是「喝东西」）；\n"
+        "   要么接着上一段（continue），要么写成真的在做的样子（在厨房弄点吃的、热了碗速食，而不是「喝东西」）；\n"
         "   一次出门可以是一整段（路上→店里→回来），也可以中途换成另一件事。\n"
         "   **别因为「反正要填一段时间」就往长的填。**\n"
         # 粒度变细之后，段与段之间「接不接得上」就比时长更要紧了：20 分钟一段，
@@ -2289,8 +2292,13 @@ def dynamic_segment(
         event = pick("seg_nap", seed_key, ("小睡一会儿", "补觉睡一会儿", "趴着睡一会儿"))
         location, emotion, rate = "家里", "困", 0.12
     elif hunger >= CHANGE_TRIGGER_HUNGER:
-        event = pick("seg_eat", seed_key, ("有点饿了", "想找点吃的", "肚子空着"))
-        location, emotion, rate, minutes = "家里", "饿", 0.08, 40
+        # 饿不是一句内心独白，是接下来要真去做的那件事：以前这里给的是「有点饿了」
+        # 「肚子空着」，日程里根本没有「吃」这个动作，兜底一路下来她就永远在说饿、
+        # 永远不吃。速食也算吃，不要求下厨。
+        # 只写「去吃」这个动作，不指定具体菜色：日程会变成事实句喂给模型，写死
+        # 「煮碗面」等于替她决定了今天吃什么。速食、现成的、外卖都是吃。
+        event = pick("seg_eat", seed_key, ("找点速食吃了", "吃了点现成的东西", "翻出速食垫了两口"))
+        location, emotion, rate, minutes = "家里", "满足", 0.12, 30
     elif discomfort >= 62:
         event = pick("seg_rest", seed_key, ("有点不舒服", "想缓一缓", "不太自在"))
         location, emotion, rate, minutes = "家里", "不太舒服", 0.05, 45
@@ -2313,14 +2321,15 @@ def dynamic_segment(
             event = pick("seg_forenoon", seed_key, ("歇着", "发呆", "窝着"))
             emotion, rate, minutes = "专注", -0.07, 90
         elif 12 <= hour < 14:
-            event = pick("seg_noon", seed_key, ("歇着", "发呆", "窝着"))
+            # 饭点给「吃」留位置：不编下厨，也不假装她一直在忙，现成的、速食的都算。
+            event = pick("seg_noon", seed_key, ("吃了点现成的当午饭", "热了碗速食当午饭", "歇着", "发呆"))
             emotion, rate, minutes = "放松", 0.08, 45
         elif 14 <= hour < 18:
             # 下午同样不替她捏造具体家务。
             event = pick("seg_afternoon", seed_key, ("歇着", "发呆", "窝着"))
             emotion, rate, minutes = "平稳", -0.06, 90
         elif 18 <= hour < 20:
-            event = pick("seg_evening_meal", seed_key, ("歇着", "窝着"))
+            event = pick("seg_evening_meal", seed_key, ("吃了点现成的当晚饭", "热了碗速食当晚饭", "歇着", "窝着"))
             emotion, rate, minutes = "惬意", 0.06, 60
         else:
             event = pick("seg_evening", seed_key, ("歇着", "窝着"))

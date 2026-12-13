@@ -19,6 +19,7 @@ from . import prompt_blocks as _prompt_blocks
 from . import body_voice as _body_voice
 from . import life_log
 from . import ccb as _ccb
+from . import intimate_bridge as _intimate
 from . import outfit
 from . import species
 from .clock import Clock, format_state_timestamp
@@ -1159,6 +1160,10 @@ class HumanoidCoreInstance:
             self._ccb_end_if_stale(user_id, now)
             self._ccb_note_intimacy(user_id, text, now)
             self._ccb_note_scene_text(user_id, text, now, source="user")
+            # 场内推进（源自 fish_heart）：必须排在 ccb 那一串之后——它读的是
+            # 同一轮 consent / activity_at 刚写好的结果。反过来（先推进再判同意）
+            # 会让刚被拒绝的那一轮还推进一次，用户看到的就是「说了不要还在继续」。
+            self._intimate_advance(user_id, text, now)
 
         # 先把身体推进到「现在」，再记账：否则本轮用的是上一轮的困意与饥饿。
         if cfg.soma_enabled:
@@ -2474,6 +2479,53 @@ class HumanoidCoreInstance:
                     self._scope.mark_dirty()
                 else:
                     self._ccb_finish_consent(user_id, state, now)
+        except Exception:
+            return
+
+    def _intimate_advance(self, user_id: str, text: str, now: float) -> None:
+        """推进一轮场内兴奋度 / 先后完事 / 体力（源自 fish_heart）。
+
+        调用条件是「ccb 已经在场景里且这一轮有新的输入」，其余判断全交给桥接层：
+        这里不重复 ccb 的任何门槛，否则两处门槛迟早不同步（一处改了另一处没改，
+        就会出现「ccb 说能、这一层说不能」静默失效）。
+
+        取不到任何一项时静默返回：推进失败最多是这一轮热度不动，绝不能
+        让消息处理链断在这里。
+        """
+        cfg = self.config
+        if not bool(getattr(cfg, "intimate_enabled", False)):
+            return
+        try:
+            state = self._scope.user_state(user_id)
+            if not isinstance(state, dict):
+                return
+            profile = self._scope.peek_user(user_id, "mood")
+            if not isinstance(profile, dict):
+                profile = {}
+            persona_prompt = self._persona_text() or ""
+            try:
+                energy = float(self.energy.energy)
+            except Exception:
+                energy = 100.0
+            affection = float(profile.get("affection", 0.0) or 0.0)
+            aggression = float(profile.get("aggression", 25.0) or 25.0)
+            # 疲劳取「精力见底」那一侧：100 能量 → 0 疲劳，0 能量 → 100 疲劳。
+            fatigue = max(0.0, min(100.0, 100.0 - energy))
+            try:
+                tired = bool(self.soma.wake_state().get("all_nighter_debt"))
+            except Exception:
+                tired = False
+            self._intimate.advance(
+                state,
+                text=text,
+                now=now,
+                config=cfg,
+                persona_prompt=persona_prompt,
+                affection=affection,
+                aggression=aggression,
+                fatigue=fatigue,
+                tired_sleep=tired,
+            )
         except Exception:
             return
 

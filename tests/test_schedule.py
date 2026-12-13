@@ -397,21 +397,42 @@ class SegmentPromptTest(unittest.TestCase):
 
 
 class DynamicSegmentNeutralFallbackTest(unittest.TestCase):
-    def test_clock_fallback_does_not_assume_meals_without_hunger(self):
+    def test_clock_fallback_meal_never_claims_cooking(self):
+        """饭点兜底可以给「吃」，但不许替她编下厨。
+
+        这条断言以前是反过来的（饭点不许出现吃），真机结果是日程里彻底没有「吃」
+        这个动作，她只会说饿。现在饭点允许吃、饿到线必须吃，但事件名里不许出现
+        煮/炒/煎/蒸/做饭这类要灶台的动作：她能吃速食，但她不是专业厨师。
+        """
+        cooking = ("煮", "炒", "煎", "蒸", "下厨", "做饭")
         for minute in (12 * 60, 19 * 60):
             slot = dynamic_segment(
                 cfg(), {"hunger": 0.0}, now_minute=minute, step=15,
                 seed=["bot", f"meal-{minute}"],
             )
             self.assertTrue(slot["status"])
-            self.assertNotIn(slot["event"], {"吃饭", "吃午饭", "吃晚饭"})
+            for word in cooking:
+                self.assertNotIn(word, slot["event"])
 
         hungry = dynamic_segment(
             cfg(), {"hunger": 100.0}, now_minute=12 * 60, step=15,
             seed=["bot", "hungry"],
         )
         self.assertTrue(hungry["status"])
-        self.assertEqual(hungry["emotion"], "饿")
+        self.assertTrue(any(w in hungry["event"] for w in ("吃", "速食")), hungry)
+
+    def test_clock_fallback_offers_eating_across_seeds(self):
+        """饿到线要给吃，饭点也要真的抽得出来，不能全被「歇着」占满。"""
+        seen = set()
+        for index in range(24):
+            slot = dynamic_segment(
+                cfg(), {"hunger": 0.0}, now_minute=12 * 60, step=15,
+                seed=["bot", f"n{index}"],
+            )
+            seen.add(str(slot["event"]))
+        self.assertTrue(
+            any(("吃" in event) or ("餐" in event) for event in seen), seen
+        )
 
 
 class DynamicSegmentTest(unittest.TestCase):
@@ -439,19 +460,19 @@ class DynamicSegmentTest(unittest.TestCase):
         self.assertNotIn("carry_end", slot)
 
     def test_hunger_override(self):
-        """饥饿越线要切到“饿”这个状态，但**不编造她具体在吃什么**。
+        """饥饿越线要真的去吃，但**不编造她具体在吃什么**。
 
-        旧实现在这里写死了 5 条具体事件（“弄点吃的/下楼买饭团/煮碗面/叫了份外卖/
-        热昨天剩的饭”），它们会变成「她今天下午在煮碗面」这样一句事实句交给模型。
-        身体读数决定的是“她在什么状态”，不是“她干了什么”。
+        这条以前断的是「事件必须是状态词（有点饿了 / 肚子空着）」，理由是身体读数
+        只决定状态。真机结果是日程里从来没有「吃」这个动作，她只会反复说饿。现在
+        事件必须是去吃东西，但仍然不写具体菜色、不写需要灶台的动作：速食、现成的
+        都算吃，写死「煮碗面」等于替她决定了今天吃什么。
         """
         slot = dynamic_segment(
             cfg(), {"hunger": 92.0}, now_minute=15 * 60, step=15, seed=["bot", "d"],
         )
-        self.assertTrue(any(w in slot["event"] for w in ("饿", "想找点吃的", "肚子空着")), slot)
-        for banned in ("饭团", "面", "外卖", "煮", "热昨天"):
-            self.assertNotIn(banned, slot["event"], f"又编起具体事件了：{slot['event']}")
-        self.assertEqual(slot["emotion"], "饿")
+        self.assertTrue(any(w in slot["event"] for w in ("吃", "速食")), slot)
+        for banned in ("煮", "炒", "煎", "下厨", "面", "饭团", "饺子", "粥"):
+            self.assertNotIn(banned, slot["event"], f"又编起具体吃什么了：{slot['event']}")
 
     def test_night_awake_low_stays_low_stimulus(self):
         """夜里还醒着：给“还没什么困意”这类状态，地点不预设她已经在卧室。

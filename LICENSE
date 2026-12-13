@@ -19,3 +19,82 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## 第三方代码 / Third-party notices
+
+本项目的部分模块改编自下列 MIT 许可项目。原始版权声明与许可条款如下，
+按 MIT 许可要求保留。插件自身的名称、作者与仓库归属不因引用这些代码而改变。
+
+### astrbot_plugin_fish_heart v0.5.8
+
+被改编的文件（均位于 `humanoid/services/`）：
+
+- `intimate/traits.py`（原 `intimate_traits.py`）—— 敏感偏好池、动摇度、场景消退
+- `intimate/climax.py`（原 `intimate_climax.py`）—— 场内兴奋度、先后完事、体力、四档节奏
+- `doubt.py` —— 怀疑 / 吃醋 / 戒心三层与群成员定向戒心
+- `dreams.py` —— 梦境生成与清晰度衰减
+- `promises.py` —— 约定抽取与兑现匹配
+- `special_days.py` —— 生日、纪念日、周年
+- `daily_vibe.py` —— 每日心情气象
+- `morning_greeting.py` —— 早安窗口判定
+- `thought_engine.py` —— 内心念头驱动
+- `activity_adapters.py` —— 外部活动锚点适配
+
+改动范围：去掉对宿主事件系统的依赖，状态改由本插件的 user-state 持有，
+情绪 / 日程 / 记忆 / 代词适配改由调用方注入。
+
+```
+MIT License
+
+Copyright (c) 2026 LLL
+Copyright (c) 2026 Vivy33
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### astrbot_plugin_master_aware v4.6.0
+
+被改编的文件：`humanoid/services/master_aware.py`
+
+改动范围：去掉 AstrBot 的事件注册 / 命令 / 页面壳，只保留「身份判定 + 文本组装」，
+状态与注入出口交给调用方。
+
+```
+MIT License
+
+Copyright (c) 2026 大肥鱼
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

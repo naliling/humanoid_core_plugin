@@ -1,0 +1,2170 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>人形化核心伴侣 · 面板</title>
+<script src="/api/plugin/page/bridge-sdk.js"></script>
+<style>
+/* ── 主题变量：两套都用同一组变量名，页面里不再出现硬编码颜色 ─────────── */
+:root{
+  --grain:0.5;
+  --bg-a:#070a12; --bg-b:#0d1424; --bg-c:#111a2e;
+  --ink:#eef2ff; --ink-dim:#a7b1c8; --ink-soft:#7d87a0;
+  --glass:rgba(255,255,255,.055); --glass-2:rgba(255,255,255,.085);
+  --line:rgba(255,255,255,.11); --line-strong:rgba(255,255,255,.19);
+  --glow-1:rgba(122,162,255,.34); --glow-2:rgba(255,140,196,.26); --glow-3:rgba(120,255,214,.18);
+  --accent:#8fb0ff; --accent-2:#ff9ecb; --ok:#6ee7b7; --warn:#fbbf24; --bad:#fb7185;
+  --shadow:0 24px 60px -28px rgba(0,0,0,.85);
+  --rad:20px; --rad-sm:14px;
+}
+html[data-theme="light"]{
+  --grain:0.22;
+  --bg-a:#eef1f8; --bg-b:#e3e8f5; --bg-c:#dfe6f6;
+  --ink:#111828; --ink-dim:#414c63; --ink-soft:#66718a;
+  --glass:rgba(255,255,255,.62); --glass-2:rgba(255,255,255,.78);
+  --line:rgba(17,24,40,.10); --line-strong:rgba(17,24,40,.18);
+  --glow-1:rgba(120,150,255,.30); --glow-2:rgba(255,150,196,.24); --glow-3:rgba(90,220,190,.20);
+  --accent:#4a6cf0; --accent-2:#d7538f; --ok:#0f9d68; --warn:#b8770a; --bad:#d94b62;
+  --shadow:0 24px 60px -34px rgba(20,30,60,.38);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; color:var(--ink); font:14px/1.62 "Segoe UI Variable","Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  background:var(--bg-a); overflow:hidden; -webkit-font-smoothing:antialiased;
+}
+/* 背景：三团预模糊径向渐变，只动 transform，不碰 filter —— 这是 45fps 的前提 */
+.aurora{position:fixed; inset:0; z-index:0; pointer-events:none; overflow:hidden; contain:strict}
+.aurora i{position:absolute; display:block; border-radius:50%; opacity:.9}
+.aurora i:nth-child(1){width:66vmax;height:66vmax;left:-14vmax;top:-18vmax;
+  background:radial-gradient(circle at 50% 50%, var(--glow-1), transparent 62%)}
+.aurora i:nth-child(2){width:58vmax;height:58vmax;right:-16vmax;top:-6vmax;
+  background:radial-gradient(circle at 50% 50%, var(--glow-2), transparent 60%)}
+.aurora i:nth-child(3){width:52vmax;height:52vmax;left:22vmax;bottom:-24vmax;
+  background:radial-gradient(circle at 50% 50%, var(--glow-3), transparent 60%)}
+body::after{content:""; position:fixed; inset:0; z-index:0; pointer-events:none; opacity:var(--grain);
+  background-image:radial-gradient(rgba(255,255,255,.10) 1px, transparent 1px); background-size:3px 3px; contain:paint}
+html[data-theme="light"] body::after{background-image:radial-gradient(rgba(17,24,40,.10) 1px, transparent 1px)}
+
+/* ── 开场：3 秒渐变淡出。深浅两套都用变量，浅色不会出现「一块黑幕」 ──────── */
+#intro{position:fixed; inset:0; z-index:90; display:grid; place-items:center; pointer-events:none;
+  background:linear-gradient(160deg, var(--bg-c), var(--bg-a) 55%, var(--bg-b));
+  animation:introOut 3s cubic-bezier(.22,.61,.36,1) forwards}
+#intro .mark{text-align:center; opacity:0; animation:markIn 3s cubic-bezier(.22,.61,.36,1) forwards}
+#intro .ring{width:64px;height:64px;margin:0 auto 18px;border-radius:50%;
+  border:1px solid var(--line-strong); border-top-color:var(--accent); animation:introSpin 1.1s linear 3}
+#intro h1{margin:0; font-size:19px; font-weight:560; letter-spacing:.14em}
+#intro p{margin:8px 0 0; font-size:12px; letter-spacing:.22em; color:var(--ink-soft)}
+@keyframes introOut{0%{opacity:1}62%{opacity:1}100%{opacity:0; visibility:hidden}}
+@keyframes markIn{0%{opacity:0; transform:translate3d(0,14px,0)}25%{opacity:1; transform:none}70%{opacity:1}100%{opacity:0; transform:translate3d(0,-10px,0)}}
+@keyframes introSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){
+  .aurora i{animation:none} #intro{animation-duration:.5s} #intro .mark{animation-duration:.5s}
+}
+
+/* ── 骨架 ─────────────────────────────────────────────────────────────── */
+.shell{position:relative; z-index:1; height:100%; display:grid;
+  grid-template-columns:224px minmax(0,1fr); gap:14px; padding:14px}
+.glass{background:var(--glass); border:1px solid var(--line); border-radius:var(--rad);
+  box-shadow:var(--shadow), inset 0 1px 0 rgba(255,255,255,.07)}
+.rail{display:flex; flex-direction:column; gap:10px; padding:16px 12px; overflow:hidden}
+.brand{display:flex; align-items:center; gap:10px; padding:4px 6px 12px}
+.brand .dot{width:26px;height:26px;border-radius:9px;flex:none;
+  background:linear-gradient(140deg, var(--accent), var(--accent-2)); box-shadow:0 0 22px -6px var(--glow-1)}
+.brand b{font-size:14px; font-weight:600; letter-spacing:.02em; display:block; line-height:1.3}
+.brand span{font-size:11px; color:var(--ink-soft); letter-spacing:.08em}
+.nav{display:flex; flex-direction:column; gap:4px}
+.nav button{all:unset; cursor:pointer; display:flex; align-items:center; gap:10px; padding:9px 12px; border-radius:12px;
+  color:var(--ink-dim); font-size:13px; transition:background .18s, color .18s, transform .18s}
+.nav button:hover{background:var(--glass-2); color:var(--ink)}
+.nav button[aria-current="page"]{background:var(--glass-2); color:var(--ink); box-shadow:inset 0 0 0 1px var(--line)}
+.nav button i{width:18px;height:18px;flex:none;opacity:.8;font-style:normal;font-size:15px;text-align:center}
+.rail .spacer{flex:1}
+.chip{display:inline-flex; align-items:center; gap:6px; padding:4px 9px; border-radius:999px;
+  border:1px solid var(--line); background:var(--glass-2); font-size:11px; color:var(--ink-dim)}
+.chip b{color:var(--ink); font-weight:600}
+.main{display:flex; flex-direction:column; min-width:0; overflow:hidden}
+top-bar,.topbar{display:flex; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid var(--line)}
+.topbar .title{font-size:15px; font-weight:600; letter-spacing:.02em}
+.topbar .sub{font-size:11.5px; color:var(--ink-soft); letter-spacing:.06em}
+.topbar .grow{flex:1}
+.scroll{overflow:auto; padding:16px; scrollbar-width:thin}
+.scroll::-webkit-scrollbar{width:8px}
+.scroll::-webkit-scrollbar-thumb{background:var(--line-strong); border-radius:8px}
+
+/* ── 通用控件 ─────────────────────────────────────────────────────────── */
+button.btn{all:unset; cursor:pointer; padding:7px 13px; border-radius:11px; font-size:12.5px;
+  border:1px solid var(--line-strong); background:var(--glass-2); color:var(--ink);
+  transition:transform .14s, background .18s, border-color .18s}
+button.btn:hover{background:var(--glass); border-color:var(--accent)}
+button.btn:active{transform:translateY(1px)}
+button.btn.primary{background:linear-gradient(140deg, var(--accent), var(--accent-2)); color:#0a1020; border-color:transparent; font-weight:600}
+html[data-theme="light"] button.btn.primary{color:#fff}
+button.btn.ghost{border-color:var(--line); background:transparent; color:var(--ink-dim)}
+button.btn[disabled]{opacity:.45; cursor:not-allowed}
+select,input[type="text"],input[type="number"],textarea{font:inherit; color:var(--ink);
+  background:var(--glass-2); border:1px solid var(--line-strong); border-radius:10px; padding:6px 10px; outline:none}
+select:focus,input:focus,textarea:focus{border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent)}
+input[type="range"]{-webkit-appearance:none; appearance:none; height:5px; border-radius:99px; background:var(--line-strong); outline:none}
+input[type="range"]::-webkit-slider-thumb{-webkit-appearance:none; width:15px;height:15px;border-radius:50%;
+  background:linear-gradient(140deg,var(--accent),var(--accent-2)); border:2px solid var(--bg-a); cursor:pointer}
+.switch{position:relative; width:42px;height:24px;flex:none;border-radius:99px; border:1px solid var(--line-strong);
+  background:var(--glass-2); cursor:pointer; transition:background .2s, border-color .2s}
+.switch::after{content:""; position:absolute; top:2px; left:2px; width:18px;height:18px;border-radius:50%;
+  background:var(--ink-soft); transition:transform .2s, background .2s}
+.switch[aria-checked="true"]{background:color-mix(in srgb, var(--accent) 34%, transparent); border-color:var(--accent)}
+.switch[aria-checked="true"]::after{transform:translateX(18px); background:var(--accent)}
+
+/* ── 卡片 ─────────────────────────────────────────────────────────────── */
+.grid{display:grid; gap:12px}
+.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:900px){.grid.two{grid-template-columns:minmax(0,1fr)}}
+.grid.three{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.card{background:var(--glass); border:1px solid var(--line); border-radius:var(--rad-sm); padding:14px 15px;
+  box-shadow:var(--shadow), inset 0 1px 0 rgba(255,255,255,.05); min-width:0}
+.card h3{margin:0 0 2px; font-size:12px; font-weight:600; letter-spacing:.14em; color:var(--ink-soft); text-transform:uppercase}
+.card .big{font-size:22px; font-weight:600; letter-spacing:.01em; margin:6px 0 0}
+.card .hint{font-size:12px; color:var(--ink-soft); margin-top:6px}
+.kv{display:flex; justify-content:space-between; gap:12px; padding:6px 0; border-bottom:1px dashed var(--line); font-size:13px}
+.kv:last-child{border-bottom:0}
+.kv span:first-child{color:var(--ink-soft); flex:none}
+.kv span:last-child{text-align:right; word-break:break-word}
+.bar{height:6px; border-radius:99px; background:var(--line); overflow:hidden; margin-top:9px}
+.bar i{display:block; height:100%; width:0; border-radius:99px;
+  background:linear-gradient(90deg, var(--accent), var(--accent-2)); transition:width .5s cubic-bezier(.22,.61,.36,1)}
+.tag{display:inline-block; padding:2px 8px; border-radius:99px; font-size:11px; border:1px solid var(--line-strong); color:var(--ink-dim)}
+.tag.ok{color:var(--ok); border-color:color-mix(in srgb,var(--ok) 40%,transparent)}
+.tag.warn{color:var(--warn); border-color:color-mix(in srgb,var(--warn) 40%,transparent)}
+.tag.bad{color:var(--bad); border-color:color-mix(in srgb,var(--bad) 40%,transparent)}
+.empty{padding:26px 10px; text-align:center; color:var(--ink-soft); font-size:13px}
+.plainsteps{margin:10px 0 0; padding-left:20px; color:var(--ink-soft); font-size:13px; line-height:1.9}
+.plainsteps code{font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; padding:1px 5px; border-radius:5px; background:rgba(255,255,255,.08)}
+.pos{position:relative}
+
+/* ── 列表与时间线 ─────────────────────────────────────────────────────── */
+.tl{list-style:none; margin:0; padding:0}
+.tl li{position:relative; padding:0 0 14px 18px; border-left:1px solid var(--line)}
+.tl li:last-child{border-left-color:transparent; padding-bottom:0}
+.tl li::before{content:""; position:absolute; left:-4px; top:5px; width:7px;height:7px;border-radius:50%;
+  background:var(--ink-soft); box-shadow:0 0 0 3px color-mix(in srgb, var(--bg-a) 70%, transparent)}
+.tl li.hot::before{background:var(--accent); box-shadow:0 0 12px 1px var(--glow-1)}
+.tl .t{font-size:12px; color:var(--ink-soft); letter-spacing:.04em}
+.tl .d{margin-top:2px; font-size:13.5px}
+.feed{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:9px}
+.feed li{padding:9px 11px; border-radius:11px; background:var(--glass-2); border:1px solid var(--line); font-size:13px}
+.feed .meta{font-size:11px; color:var(--ink-soft); margin-top:4px; letter-spacing:.04em}
+/* ── 关系页 ─────────────────────────────────────────────── */
+.relrow{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:11px 12px; border:1px solid var(--line); border-radius:12px; background:var(--glass-2); margin-bottom:8px}
+.relrow .who{min-width:150px; flex:1 1 170px}
+.relrow .who b{display:block; font-size:13.5px}
+.relrow .who span{font-size:11.5px; color:var(--ink-soft)}
+.relrow .nums{display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--ink-dim)}
+.relrow .nums i{font-style:normal; color:var(--ink); font-variant-numeric:tabular-nums}
+.relrow .ops{display:flex; gap:6px; align-items:center; margin-left:auto}
+.relrow input{width:74px}
+.toolbar{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px}
+.toolbar input[type=text]{min-width:170px; flex:1 1 170px}
+.toolbar .hint{font-size:11.5px}
+.gbar{display:flex; justify-content:space-between; align-items:center; gap:10px; margin:2px 0 8px; flex-wrap:wrap}
+.gbar .hint{font-size:11.5px}
+.relbar{height:5px; border-radius:4px; background:rgba(255,255,255,.09); overflow:hidden; margin-top:6px}
+.relbar i{display:block; height:100%; background:linear-gradient(90deg,var(--accent),var(--accent-2))}
+
+/* ── 一天：24 小时格子 ─────────────────────────────────── */
+.track{margin:2px 0 12px}
+.trkbar{position:relative; height:28px; border-radius:9px; background:rgba(255,255,255,.055); border:1px solid var(--line); overflow:hidden}
+.trkseg{position:absolute; top:0; bottom:0; background:linear-gradient(90deg, color-mix(in srgb,var(--accent) 52%, transparent), color-mix(in srgb,var(--accent-2) 42%, transparent)); border-right:1px solid rgba(0,0,0,.22)}
+.trknow{position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--accent-2); box-shadow:0 0 8px var(--glow-2)}
+.trkaxis{position:relative; height:16px; margin-top:3px; font-size:11px; color:var(--ink-soft)}
+.trktick{position:absolute; transform:translateX(-50%)}
+
+/* ── 设置页 ───────────────────────────────────────────────────────────── */
+.group{border:1px solid var(--line); border-radius:var(--rad-sm); background:var(--glass); overflow:hidden; margin-bottom:10px}
+.group>summary{list-style:none; cursor:pointer; display:flex; align-items:center; gap:10px; padding:12px 14px;
+  transition:background .18s}
+.group>summary::-webkit-details-marker{display:none}
+.group>summary:hover{background:var(--glass-2)}
+.group>summary .caret{width:8px;height:8px;border-right:1.5px solid var(--ink-soft);border-bottom:1.5px solid var(--ink-soft);
+  transform:rotate(-45deg); transition:transform .22s; flex:none}
+.group[open]>summary .caret{transform:rotate(45deg)}
+.group>summary .gname{font-size:13.5px; font-weight:600}
+.group>summary .gnote{font-size:11.5px; color:var(--ink-soft)}
+.group>summary .count{margin-left:auto; font-size:11px; color:var(--ink-soft); letter-spacing:.06em}
+.rows{padding:2px 14px 12px}
+.row{display:flex; align-items:center; gap:14px; padding:10px 0; border-top:1px dashed var(--line)}
+.row .label,.row .lbl{flex:1; min-width:0}
+.row .label b,.row .lbl b{display:block; font-size:13px; font-weight:500}
+.row .label span,.row .lbl span{display:block; font-size:11.5px; color:var(--ink-soft); margin-top:2px; word-break:break-word}
+.row .ctl{flex:none; display:flex; align-items:center; gap:8px}
+.row.dirty .label b::after,.row.dirty .lbl b::after{content:"·未保存"; color:var(--warn); font-size:11px; margin-left:6px}
+.row .ctl input[type="number"],.row .ctl input[type="text"]{width:118px}
+.row .ctl textarea{width:230px; min-height:34px; resize:vertical}
+.savebar{position:sticky; bottom:0; display:flex; align-items:center; gap:10px; padding:11px 14px; margin-top:6px;
+  background:var(--glass-2); border:1px solid var(--line); border-radius:var(--rad-sm); box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.savebar .txt{font-size:12px; color:var(--ink-soft)}
+
+/* ── 自由台 ───────────────────────────────────────────────────────────── */
+.free-grid{display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); align-items:start}
+.free-card .head{display:flex; align-items:center; gap:8px; margin-bottom:10px}
+.free-card .head b{font-size:13px}
+.free-card .head .tag{margin-left:auto}
+.field{display:flex; flex-direction:column; align-items:stretch; gap:6px; margin:9px 0}
+.field label{flex:none; font-size:12px; color:var(--ink-soft)}
+.field input[type="text"],.field input[type="number"],.field textarea{width:100%}
+.field input[type="range"]{flex:1}
+.field .val{width:52px; text-align:right; font-variant-numeric:tabular-nums; font-size:12.5px}
+.toastwrap{position:fixed; right:18px; bottom:18px; z-index:80; display:flex; flex-direction:column; gap:8px}
+.toast{padding:10px 14px; border-radius:12px; font-size:13px; border:1px solid var(--line-strong);
+  background:var(--glass-2); box-shadow:var(--shadow), inset 0 1px 0 rgba(255,255,255,.06); animation:toastIn .22s ease-out}
+.toast.ok{border-color:color-mix(in srgb,var(--ok) 50%,transparent)}
+.toast.bad{border-color:color-mix(in srgb,var(--bad) 55%,transparent)}
+@keyframes toastIn{from{opacity:0; transform:translateY(8px)}to{opacity:1; transform:none}}
+.skel{height:12px; border-radius:6px; background:linear-gradient(90deg, var(--line), var(--glass-2), var(--line));
+  background-size:200% 100%; animation:skel 1.1s linear 2}
+@keyframes skel{to{background-position:-200% 0}}
+
+/* -- GPU throt: no resident animation; pause when hidden -- */
+#intro{contain:strict}
+body.hc-hidden *,body.hc-hidden *::before,body.hc-hidden *::after{animation-play-state:paused !important; transition:none !important}
+@media (max-width:820px){
+  .shell{grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr); padding:10px}
+  .rail{flex-direction:row; align-items:center; gap:6px; padding:8px; overflow:auto}
+  .brand{padding:0 6px 0 0}
+  .brand span,.rail .spacer,.rail .foot{display:none}
+  .nav{flex-direction:row}
+  .nav button{padding:7px 10px}
+  .nav button span{display:none}
+}
+</style>
+</head>
+<body>
+<div id="intro">
+  <div class="mark">
+    <div class="ring"></div>
+    <h1>人形化核心伴侣</h1>
+    <p>PRO · PANEL</p>
+  </div>
+</div>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+
+<div class="shell">
+  <aside class="rail glass">
+    <div class="brand">
+      <div class="dot"></div>
+      <div><b>人形化核心</b><span>PRO · 面板</span></div>
+    </div>
+    <nav class="nav" id="nav">
+      <button data-tab="now" aria-current="page"><i>◐</i><span>此刻</span></button>
+      <button data-tab="day"><i>◑</i><span>一天</span></button>
+      <button data-tab="mind"><i>◔</i><span>心事</span></button>
+  <button data-tab="self"><i>✦</i><span>自我</span></button>
+  <button data-tab="goals"><i>◎</i><span>目标</span></button>
+  <button data-tab="memory"><i>❖</i><span>记忆</span></button>
+      <button data-tab="free"><i>◇</i><span>自由台</span></button>
+  <button data-tab="roles"><i>◈</i><span>角色</span></button>
+  <button data-tab="relations"><i>❍</i><span>关系</span></button>
+      <button data-tab="settings"><i>⚙</i><span>设置</span></button>
+      <button data-tab="diag"><i>◎</i><span>诊断</span></button>
+    </nav>
+    <div class="spacer"></div>
+    <div class="foot" id="railFoot">
+      <span class="chip" id="chipVer">版本 —</span>
+      <span class="chip" id="chipRole">角色 —</span>
+    </div>
+  </aside>
+
+  <main class="main glass">
+    <div class="topbar">
+      <div>
+        <div class="title" id="pageTitle">此刻</div>
+        <div class="sub" id="pageSub">加载中…</div>
+      </div>
+      <div class="grow"></div>
+      <select id="roleSel" title="选择角色"></select>
+      <input type="text" id="userInput" placeholder="用户 ID（好友/成员）" style="width:160px" />
+      <button class="btn ghost" id="btnTheme" title="切换深浅色">◑ 主题</button>
+      <button class="btn ghost" id="btnWeather" data-act="weather" title="立刻重新取一次天气">☁ 天气</button>
+      <button class="btn primary" id="btnRefresh">刷新</button>
+    </div>
+
+    <div class="scroll" id="scroll">
+      <section data-page="now" class="page"></section>
+      <section data-page="day" class="page" hidden></section>
+      <section data-page="mind" class="page" hidden></section>
+  <section data-page="self" class="page" hidden></section>
+  <section data-page="goals" class="page" hidden></section>
+  <section data-page="memory" class="page" hidden></section>
+      <section data-page="free" class="page" hidden></section>
+  <section data-page="roles" class="page" hidden></section>
+ <section data-page="relations" class="page" hidden></section>
+      <section data-page="settings" class="page" hidden></section>
+      <section data-page="diag" class="page" hidden></section>
+    </div>
+  </main>
+</div>
+<div class="toastwrap" id="toasts"></div>
+<script>
+(function () {
+"use strict";
+const bridge = window.AstrBotPluginView || window.AstrBotPluginPage || null;
+const $ = (sel, root) => (root || document).querySelector(sel);
+const $$ = (sel, root) => Array.prototype.slice.call((root || document).querySelectorAll(sel));
+const TABS = { now: "此刻", day: "一天", mind: "心事", self: "自我", goals: "目标", memory: "记忆", free: "自由台", roles: "角色", relations: "关系", settings: "设置", diag: "诊断" };
+const SUBS = {
+  now: "她现在的身体、心情与手上开着的事",
+  day: "今天从早到晚，她过到哪一段了",
+  mind: "她心里憋着的那几句，和向谁憋着",
+  self: "她对自己的认知、私生活主权与授权",
+  goals: "她自己立的目标与推进到哪一步（只读）",
+  memory: "她记得的事与做过的判断（只读）",
+  roles: "接入哪个号、预置号、旧数据桶",
+  relations: "谁跟她走到哪一步：好感、回合、最后说话",
+  free: "直接改数字：好感、精力、情绪、记事、冻结",
+  settings: "分组折叠，改完立即生效，写回同一份配置",
+  diag: "面板操作审计与插件自检",
+};
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("hcpanel:" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem("hcpanel:" + k, JSON.stringify(v)); } catch (e) {} },
+};
+const state = { role: "", user: "", boot: null, bootError: "", snap: null, settings: null, diag: null, self: null, goals: null, memory: null, roles: null, relations: null, page: "now" };
+const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+
+function toast(msg, kind) {
+  const wrap = $("#toasts");
+  if (!wrap) return;
+  const el = document.createElement("div");
+  el.className = "toast " + (kind || "");
+  el.textContent = String(msg);
+  wrap.appendChild(el);
+  setTimeout(function () { el.style.opacity = "0"; el.style.transition = "opacity .3s"; }, 3200);
+  setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 3700);
+}
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/["]/g, "&quot;")
+    .replace(/[']/g, "&#39;");
+}
+function fmtNum(v) {
+  if (typeof v !== "number" || !isFinite(v)) return "—";
+  return Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+}
+function fmtTime(epoch) {
+  const n = Number(epoch || 0);
+  if (!n) return "—";
+  const d = new Date(n * 1000);
+  const p = (x) => (x < 10 ? "0" + x : String(x));
+  return p(d.getHours()) + ":" + p(d.getMinutes());
+}
+/* 日程的 activity 是对象（name/started_at/expected_end/remaining_minutes），
+   直接拼字符串会变成 [object Object]；统一在这里转成一行。 */
+function activityText(a) {
+  if (!a) return "";
+  if (typeof a === "string") return a;
+  if (!isObj(a)) return String(a);
+  const name = a.name || a.text || a.activity || a.summary || "";
+  const span = a.started_at && a.expected_end ? "（" + a.started_at + "–" + a.expected_end + "）" : "";
+  const left = typeof a.remaining_minutes === "number" ? "，还剩 " + Math.max(0, Math.round(a.remaining_minutes)) + " 分钟" : "";
+  const loc = a.location ? " · " + a.location : "";
+  return (name || "正在进行") + span + loc + left;
+}
+
+/* 通用取值：对象最多展开两层 —— 字段形状变了也只是少显示，不至于整页空白 */
+function renderValue(v, depth) {
+  depth = depth || 0;
+  if (v === null || v === undefined || v === "") return "<span class=\"muted\">—</span>";
+  if (typeof v === "boolean") return v ? "是" : "否";
+  if (typeof v === "number") return fmtNum(v);
+  if (Array.isArray(v)) {
+    if (!v.length) return "<span class=\"muted\">—</span>";
+    return v.map(function (x) { return esc(typeof x === "string" ? x : JSON.stringify(x)); }).join("、");
+  }
+  if (isObj(v)) {
+    if (depth >= 2) return "<span class=\"muted\">（结构略）</span>";
+    const keys = Object.keys(v).slice(0, 12);
+    if (!keys.length) return "<span class=\"muted\">—</span>";
+    return "<div>" + keys.map(function (k) {
+      return "<div class=\"kv\"><span>" + esc(k) + "</span><span>" + renderValue(v[k], depth + 1) + "</span></div>";
+    }).join("") + "</div>";
+  }
+  return esc(v);
+}
+
+async function call(path, body) {
+  if (!bridge) throw new Error("没有宿主 bridge：请从 AstrBot 的插件页面打开这个面板。");
+  /* 宿主 bridge 只收纯路径：endpoint 里出现 ? # :// \ 会直接抛
+     "Plugin bridge endpoint is invalid."（plugin_page_bridge.js 的 te()）。
+     查询串必须放进 apiGet 的第二个参数，所以在这里把 "?a=b" 拆出来转成对象。 */
+  let endpoint = "panel/" + path;
+  let params;
+  const mark = endpoint.indexOf("?");
+  if (mark >= 0) {
+    params = {};
+    new URLSearchParams(endpoint.slice(mark + 1)).forEach(function (v, k) { params[k] = v; });
+    endpoint = endpoint.slice(0, mark);
+  }
+  const res = body === undefined ? await bridge.apiGet(endpoint, params) : await bridge.apiPost(endpoint, body);
+  let data = res;
+  if (typeof res === "string") { try { data = JSON.parse(res); } catch (e) { data = res; } }
+  if (isObj(data) && data.status === "error") {
+    let msg = data.message || data.code || "请求失败";
+    if (String(msg).indexOf("未找到该路由") >= 0) {
+      msg = "后端没注册这个接口（" + path + "）：插件版本和页面不一致，或者装好之后没有重启 AstrBot。";
+    }
+    const err = new Error(msg);
+    err.code = data.code;
+    err.payload = data;
+    throw err;
+  }
+  if (isObj(data) && Object.prototype.hasOwnProperty.call(data, "data")) return data.data;
+  return data;
+}
+
+/* 45fps 循环：只做便宜的事（改 transform / 写文本），不触发重排 */
+const tickers = new Set();
+const FRAME = 1000 / 45;
+let lastPaint = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  if (t - lastPaint < FRAME - 0.5) return;
+  lastPaint = t;
+  tickers.forEach(function (fn) { try { fn(t); } catch (e) {} });
+}
+requestAnimationFrame(frame);
+
+function q(role, user) {
+  const p = new URLSearchParams();
+  if (role) p.set("role_id", role);
+  if (user) p.set("user_id", user);
+  const s = p.toString();
+  return s ? "?" + s : "";
+}
+async function boot() {
+  let ctxInfo = null;
+  try { if (bridge) { await bridge.ready(); ctxInfo = await bridge.getContext(); } } catch (e) {}
+  const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+  const dark = ctxInfo && typeof ctxInfo.isDark === "boolean" ? ctxInfo.isDark : !prefersLight;
+  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  if (ctxInfo && ctxInfo.displayName) { const b = $(".brand b"); if (b) b.textContent = ctxInfo.displayName; }
+  if (!bridge) {
+    $("#pageSub").textContent = "未检测到宿主 bridge —— 请从 AstrBot 插件页面进入";
+    toast("没有宿主 bridge，面板只能显示骨架", "bad");
+    return;
+  }
+  try {
+    const data = await call("bootstrap");
+    state.boot = data;
+    state.bootError = "";
+    const chip = $("#chipVer"); if (chip) chip.textContent = "v" + (data.version || "?");
+    const roles = (data.roles || []).filter(function (r) { return r && r.role_id; });
+    const sel = $("#roleSel");
+    sel.innerHTML = roles.length ? roles.map(function (r) {
+      return "<option value=\"" + esc(r.role_id) + "\">" + esc(r.char_name || r.role_id) + "</option>";
+    }).join("") : "<option value=\"\">（还没有角色）</option>";
+    const savedRole = store.get("role", "");
+    const exists = roles.some(function (r) { return r.role_id === savedRole; });
+    state.role = exists ? savedRole : (roles.length ? roles[0].role_id : "");
+    sel.value = state.role;
+    state.user = store.get("user", "");
+    $("#userInput").value = state.user;
+    const chipRole = $("#chipRole");
+    if (chipRole) chipRole.textContent = state.role ? "角色已选" : "无角色";
+    if (!roles.length) $("#pageSub").textContent = "还没有任何角色 —— 先在聊天里跑一次插件";
+  } catch (e) {
+    /* 初始化失败必须留在页面上：只弹一次 toast，刷新后整页还是白的，
+       用户看到的就是「啥也没有」，连该去看哪都不知道。 */
+    state.bootError = String((e && e.message) || e || "初始化失败");
+    toast("初始化失败：" + state.bootError, "bad");
+  }
+  await refresh();
+}
+
+async function refresh() {
+  if (state.page === "settings") return renderSettings(true);
+  if (state.page === "diag") return renderDiag();
+  if (state.page === "roles") return renderRoles(true);
+  if (!state.role) return renderEmptyState();
+  if (state.page === "self") return renderSelf(true);
+  if (state.page === "goals") return renderGoals(true);
+  if (state.page === "memory") return renderMemory(true);
+  if (state.page === "relations") return renderRelations(true);
+  const sub = $("#pageSub");
+  if (sub) sub.textContent = "拉取中…";
+  try {
+    const snap = await call("state" + q(state.role, state.user));
+    state.snap = snap;
+    if (sub) sub.textContent = "更新于 " + new Date().toLocaleTimeString("zh-CN", { hour12: false }) + (snap.user_id ? " · 含 " + snap.user_id : " · 未指定用户");
+    if (state.page === "free") return renderFree();
+    renderCurrent();
+  } catch (e) {
+    if (sub) sub.textContent = "拉取失败";
+    const page = $("[data-page=\"" + state.page + "\"]");
+    if (page) page.innerHTML = "<div class=\"empty\">" + esc(e.message) + "</div>";
+  }
+}
+
+function setTab(tab) {
+  state.page = tab;
+  $$("#nav button").forEach(function (b) {
+    if (b.dataset.tab === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+  $$("[data-page]").forEach(function (p) { p.hidden = p.dataset.page !== tab; });
+  const title = $("#pageTitle"); if (title) title.textContent = TABS[tab] || tab;
+  const sub = $("#pageSub"); if (sub) sub.textContent = SUBS[tab] || "";
+  if (tab === "settings") renderSettings(true);
+  else if (tab === "diag") renderDiag();
+  else if (tab === "roles") renderRoles(true);
+  else if (tab === "self") renderSelf(true);
+  else if (tab === "goals") renderGoals(true);
+  else if (tab === "memory") renderMemory(true);
+  else if (tab === "relations") renderRelations(true);
+  else if (tab === "free") { if (state.snap) renderFree(); else refresh(); }
+  else { if (state.snap) renderCurrent(); else refresh(); }
+}
+
+function renderCurrent() {
+  if (state.page === "day") renderDay(state.snap || {});
+  else if (state.page === "mind") renderMind(state.snap || {});
+  else renderNow(state.snap || {});
+}
+
+function usableTag(v) {
+  if (v === undefined || v === null) return false;
+  const s = String(v).trim();
+  if (!s) return false;
+  return !/^(无|没有|未知|none|null|nil|—|-)$/i.test(s);
+}
+
+function card(title, bodyHtml, hint) {
+  return "<div class=\"card\"><h3>" + esc(title) + "</h3>" + bodyHtml + (hint ? "<div class=\"hint\">" + esc(hint) + "</div>" : "") + "</div>";
+}
+const EMPTY_HINT = {
+  now: "「此刻」读的是角色实例的内存快照：精力、困意、今天在做什么、跟这个用户的关系。没有实例就没有快照。",
+  day: "「一天」读的是这个角色今天排出来的日程分段。日程在角色启动之后才会生成。",
+  mind: "「心事」读的是角色的心理账：压力、反复想的事、最缺的东西。心理层跟着实例一起起来。",
+  free: "自由台是往角色身上写值的地方：好感、精力、情绪、记事、日程。没有实例就无处可写。",
+  self: "自我模型跟着角色实例一起起来；她没有实例就没有认知条目。",
+  goals: "目标是她自己在聊天里立起来的，没有实例就没有目标。",
+  memory: "经历与决策跟着实例走，没有实例就还没有记忆。",
+  roles: "这一页不依赖角色实例：可以在这里当场把号接进来。",
+};
+
+function sizeText(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
+  if (n >= 1024) return Math.round(n / 1024) + " KB";
+  return n > 0 ? n + " B" : "还没有";
+}
+
+/* 没有角色实例时的页面：不留白，把插件自己的状态一次说清 */
+function renderEmptyState() {
+  const page = $("[data-page='" + state.page + "']");
+  if (!page) return;
+  const sub = $("#pageSub");
+  if (sub) sub.textContent = "还没有角色实例 —— 下面是插件自己的状态";
+  const boot = state.boot || {};
+  const st = boot.status || {};
+  const buckets = st.buckets || [];
+  const preset = st.preset_ids || [];
+  const kv = function (k, v) {
+    return "<div class=\"kv\"><span>" + esc(k) + "</span><span style=\"text-align:right;word-break:break-all\">" + esc(v) + "</span></div>";
+  };
+  const errCard = state.bootError ? card("初始化失败了", [
+    "<div class=\"hint\" style=\"color:var(--bad,#f85149)\">" + esc(state.bootError) + "</div>",
+    "<ol class=\"plainsteps\">",
+    "<li>先确认插件版本：这条提示来自 bootstrap 接口本身，多数是前后端版本不一致。</li>",
+    "<li>装完新包要重启 AstrBot，只重载插件有时不会重新注册接口。</li>",
+    "<li>点下面的「重新读取」再试一次；还不行就去「诊断」页看详细报错。</li>",
+    "</ol>",
+    "<div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:8px\">",
+    "<button class=\"btn primary\" data-go=\"reload\">重新读取</button>",
+    "<button class=\"btn\" data-go=\"diag\">去诊断</button>",
+    "</div>",
+  ].join(""), "角色列表拿不到，所有页签都会是空的 —— 先解决这一条") : "";
+  const statusCard = card("插件状态", [
+    kv("插件版本", boot.version ? "v" + boot.version : "读不到"),
+    kv("AstrBot", st.astrbot_version || "读不到"),
+    kv("数据目录", st.data_dir || "—"),
+    kv("状态文件", sizeText(st.state_bytes)),
+    kv("盘上角色桶", String(buckets.length)),
+    kv("盘上用户条目", String(st.bucket_users || 0)),
+  ].join(""), "这一块不依赖角色，随时可读");
+  const whyCard = card("这页为什么是空的", [
+    "<div class=\"hint\">" + esc(EMPTY_HINT[state.page] || "这一页要有角色实例才有数据。") + "</div>",
+    "<ol class=\"plainsteps\">",
+    "<li>给 bot 发一条消息 —— 插件收到第一条消息时才建角色实例。</li>",
+    "<li>只 @ 了别人、或被群聊分级静音的那条，不会建实例。</li>",
+    "<li>想让某个号提前就位，把它的 QQ 号填进配置的 <code>preset_role_ids</code>。</li>",
+    "</ol>",
+  ].join(""));
+  const bucketCard = buckets.length ? card("盘上已有的角色桶", buckets.slice(0, 8).map(function (b) {
+    return "<div class=\"kv\"><span>" + esc(b.char_name || b.role_id) + "<span class=\"hint\" style=\"margin-left:6px\">" + esc(b.role_id) + "</span></span><span>" + esc(String(b.users) + " 个用户") + "</span></div>";
+  }).join("") + (buckets.length > 8 ? "<div class=\"hint\">还有 " + (buckets.length - 8) + " 个没列出来</div>" : ""), "这些桶里有数据但没有活实例；给对应号发条消息，实例就会建起来") : "";
+  const presetCard = preset.length ? card("预置角色号", preset.slice(0, 8).map(function (id) {
+    return "<div class=\"kv\"><span>" + esc(id) + "</span><span class=\"hint\">等第一条消息</span></div>";
+  }).join(""), "来自配置 preset_role_ids") : "";
+  const actCard = card("先做点什么", [
+    "<div style=\"display:flex;gap:8px;flex-wrap:wrap\">",
+    "<button class=\"btn\" data-go=\"settings\">去设置</button>",
+    "<button class=\"btn\" data-go=\"diag\">看诊断</button>",
+    "<button class=\"btn primary\" data-go=\"reload\">重新读取</button>",
+    "</div>",
+  ].join(""), "设置和诊断不依赖角色，现在就能用");
+  page.innerHTML = "<div class=\"grid\">" + errCard + statusCard + "<div class=\"grid two\">" + whyCard + bucketCard + presetCard + actCard + "</div></div>";
+}
+
+function renderNow(s) {
+  const page = $("[data-page=\"now\"]");
+  if (!page) return;
+  const brief = s.brief || {};
+  if (!brief.role_id) {
+    page.innerHTML = "<div class=\"empty\">这个角色还没有可读的状态。先在聊天里跟她说句话，或确认角色 ID。</div>";
+    return;
+  }
+  const her = brief.her || {};
+  const body = brief.self_state || {};
+  const day = brief.day || {};
+  const outfit = brief.outfit || {};
+  const asleep = body.asleep;
+  const energy = typeof s.energy_now === "number" ? s.energy_now : body.energy;
+  const asleepText = asleep === true ? "睡着" : asleep === false ? "醒着" : "不知道";
+  const tags = [
+    "<span class=\"tag\">" + asleepText + "</span>",
+    "<span class=\"tag\">" + esc((body.energy_text || "").trim() || "精力未知") + "</span>",
+    outfit.text ? "<span class=\"tag\">" + esc(outfit.text) + "</span>" : "",
+    usableTag(brief.weather) ? "<span class=\"tag\">" + esc(brief.weather) + "</span>" : "",
+    usableTag(brief.holiday) ? "<span class=\"tag warn\">" + esc(brief.holiday) + "</span>" : "",
+  ].join("");
+  const stats = [
+    "<div class=\"kv\"><span>精力</span><span>" + (typeof energy === "number" ? fmtNum(energy) : "—") + "</span></div>",
+    typeof body.social_energy === "number" ? "<div class=\"kv\"><span>社交电量</span><span>" + fmtNum(body.social_energy) + "</span></div>" : "",
+    typeof body.sleep_pressure === "number" ? "<div class=\"kv\"><span>困意</span><span>" + fmtNum(body.sleep_pressure) + "</span></div>" : "",
+    typeof body.hunger === "number" ? "<div class=\"kv\"><span>饥饿</span><span>" + fmtNum(body.hunger) + "</span></div>" : "",
+    typeof body.discomfort === "number" ? "<div class=\"kv\"><span>不适</span><span>" + fmtNum(body.discomfort) + "</span></div>" : "",
+  ].join("");
+  const hero = [
+    "<div class=\"card\" style=\"padding:18px\">",
+    "<div style=\"display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap\">",
+    "<div style=\"flex:1;min-width:220px\">",
+    "<h3>此刻的她</h3>",
+    "<div class=\"big\">" + esc(her.char_name || brief.role_id) + "</div>",
+    "<div class=\"hint\">" + esc([her.persona_label, her.species].filter(Boolean).join(" · ") || "未识别物种 / 人设") + "</div>",
+    "<div style=\"margin-top:12px;display:flex;gap:8px;flex-wrap:wrap\">" + tags + "</div>",
+    "</div>",
+    "<div style=\"min-width:190px;flex:0 0 190px\">" + stats + "</div>",
+    "</div>",
+    "</div>",
+  ].join("");
+  const doing = day.doing ? "<div class=\"big\" style=\"font-size:17px\">" + esc(day.doing) + "</div>" : "<div class=\"hint\">日程上此刻没有安排</div>";
+  const dayLines = [];
+  if ((day.next || []).length) dayLines.push("<div class=\"hint\">接下来：" + day.next.slice(0, 4).map(esc).join("　·　") + "</div>");
+  if ((day.done || []).length) dayLines.push("<div class=\"hint\">已经做过：" + day.done.slice(0, 4).map(esc).join("　·　") + "</div>");
+  if ((day.wants || []).length) dayLines.push("<div class=\"hint\">想做：" + day.wants.slice(0, 3).map(esc).join("　·　") + "</div>");
+  if ((day.dreams || []).length) dayLines.push("<div class=\"hint\">梦到：" + day.dreams.slice(0, 2).map(esc).join("　·　") + "</div>");
+  const dayCard = "<div class=\"card\"><h3>今天现在</h3>" + doing + dayLines.join("") + "</div>";
+  page.innerHTML = "<div class=\"grid\">" + hero + stateCards(s) + "<div class=\"grid two\">" + dayCard + mindCard(s) + relCard(brief) + eventsCard(brief) + chanceCard(s) + "</div></div>";
+}
+
+function mindCard(s) {
+  const p = isObj(s.psyche) ? s.psyche : {};
+  const rows = [];
+  if (!p.available) {
+    rows.push("<div class=\"hint\">心理层没启用，或这个角色没有心理账。</div>");
+  } else {
+    if (typeof p.pressure === "number") rows.push("<div class=\"kv\"><span>主动压强</span><span>" + fmtNum(p.pressure * 100) + "%</span></div>");
+    if (p.need_label) rows.push("<div class=\"kv\"><span>最缺</span><span>" + esc(p.need_label) + "</span></div>");
+    (p.concerns || []).forEach(function (c) {
+      rows.push("<div class=\"kv\"><span>" + (c.ruminating ? "反复想" : "惦记") + "</span><span>" + esc(c.text) + "</span></div>");
+    });
+    if (p.misread) rows.push("<div class=\"kv\"><span>可能看错</span><span>" + esc(p.misread) + "</span></div>");
+    if (!rows.length) rows.push("<div class=\"hint\">心里暂时空着。</div>");
+  }
+  return card("心事", rows.join(""));
+}
+
+function relCard(brief) {
+  const rel = brief.relationship || {};
+  const rows = [];
+  if (!Object.keys(rel).length) {
+    rows.push("<div class=\"hint\">在右上角填一个用户 ID，这里显示她对那个人的关系账。</div>");
+  } else {
+    if (typeof rel.affection === "number") {
+      rows.push("<div class=\"kv\"><span>好感</span><span>" + fmtNum(rel.affection) + "</span></div>");
+      rows.push("<div class=\"bar\"><i style=\"width:" + Math.max(0, Math.min(100, rel.affection)) + "%\"></i></div>");
+    }
+    if (typeof rel.turns === "number") rows.push("<div class=\"kv\"><span>说过的话</span><span>" + fmtNum(rel.turns) + " 轮</span></div>");
+    if (typeof rel.done_count === "number") rows.push("<div class=\"kv\"><span>场景次数</span><span>" + fmtNum(rel.done_count) + "</span></div>");
+    if (typeof rel.last_at === "number" && rel.last_at) rows.push("<div class=\"kv\"><span>上次</span><span>" + fmtTime(rel.last_at) + "</span></div>");
+    if (rel.known === false) rows.push("<div class=\"hint\">还没有这个人的档案：数值是配置初始值，不是关于 TA 的事实。</div>");
+    else if (rel.affection_source) rows.push("<div class=\"hint\">数值来源：" + esc(rel.affection_source) + "</div>");
+  }
+  return card("关系", rows.join(""));
+}
+
+function eventsCard(brief) {
+  const events = (brief.events || []).slice(0, 6);
+  const ongoing = (brief.ongoing || []).slice(0, 6);
+  const parts = [];
+  if (ongoing.length) {
+    parts.push("<div class=\"hint\" style=\"margin-bottom:6px\">手上开着的事</div>");
+    parts.push("<ul class=\"feed\">" + ongoing.map(function (o) {
+      return "<li>" + esc(o.text) + "<div class=\"meta\">" + (o.src === "social" ? "社交发布" : "日程") + (o.at ? " · " + fmtTime(o.at) : "") + "</div></li>";
+    }).join("") + "</ul>");
+  }
+  if (events.length) {
+    parts.push("<div class=\"hint\" style=\"margin:10px 0 6px\">近期事件</div>");
+    parts.push("<ul class=\"feed\">" + events.map(function (ev) {
+      return "<li>" + esc(ev.text) + "<div class=\"meta\">" + (ev.kind === "recent" ? "刚发生" : "未结束") + (ev.at ? " · " + fmtTime(ev.at) : "") + "</div></li>";
+    }).join("") + "</ul>");
+  }
+  if (!parts.length) parts.push("<div class=\"hint\">现在没有开着的事，也没有近期事件。</div>");
+  return card("正在发生", parts.join(""));
+}
+async function renderDay(s) {
+  const page = $('[data-page="day"]');
+  if (!page) return;
+  const brief = s.brief || {};
+  if (!brief.role_id) { page.innerHTML = '<div class="empty">没有可读的日程。</div>'; return; }
+  let dd = null;
+  try { dd = await call("day" + q(state.role, state.user || "")); } catch (e) { dd = null; }
+  const day = brief.day || {};
+  const wake = brief.wake || {};
+  const routine = brief.routine || {};
+  const segs = (dd && Array.isArray(dd.display)) ? dd.display : [];
+  const slotOf = function (x) {
+    if (typeof x === "string") return x;
+    if (!x || typeof x !== "object") return "";
+    const a = x.start || x.begin || "";
+    const b = x.end || "";
+    const span = a ? (a + (b ? "–" + b : "")) : "";
+    const text = x.activity || x.text || x.summary || x.label || x.event || "";
+    return (span ? span + "　" : "") + text;
+  };
+  const items = [];
+  const nowText = dd && dd.active ? (typeof dd.active === "string" ? dd.active : (dd.active.activity || dd.active.text || "")) : day.doing;
+  if (nowText) items.push({ t: "此刻", d: nowText, hot: true });
+  segs.forEach(function (x) {
+    const t = slotOf(x);
+    if (!t) return;
+    const mood = isObj(x) && x.emotion ? "　" + x.emotion : "";
+    items.push({ t: (isObj(x) && x.location) || "日程", d: t + mood });
+  });
+  (day.done || []).forEach(function (x) { items.push({ t: "已经做过", d: x }); });
+  (day.next || []).forEach(function (x) { items.push({ t: "接下来", d: x }); });
+  (day.wants || []).forEach(function (x) { items.push({ t: "想做", d: x }); });
+  (day.dreams || []).forEach(function (x) { items.push({ t: "梦到", d: x }); });
+  const tl = items.length ? '<ul class="tl">' + items.map(function (it) {
+    return '<li class="' + (it.hot ? "hot" : "") + '"><div class="t">' + esc(it.t) + '</div><div class="d">' + esc(it.d) + '</div></li>';
+  }).join("") + "</ul>" : '<div class="empty">日程还没有内容。</div>';
+  const side = [];
+  side.push('<div class="kv"><span>睡没睡</span><span>' + (wake.asleep === true ? "睡着" : wake.asleep === false ? "醒着" : "不知道") + "</span></div>");
+  if (wake.wake_at) side.push('<div class="kv"><span>预计醒</span><span>' + fmtTime(wake.wake_at) + "</span></div>");
+  if (wake.inertia_minutes_left) side.push('<div class="kv"><span>起床气</span><span>还有 ' + fmtNum(wake.inertia_minutes_left) + " 分钟</span></div>");
+  if (typeof wake.last_sleep_hours === "number") side.push('<div class="kv"><span>上次睡眠</span><span>' + fmtNum(wake.last_sleep_hours) + " 小时</span></div>");
+  if (wake.disturbed) side.push('<div class="kv"><span>被打扰</span><span>是</span></div>');
+  if (wake.source) side.push('<div class="hint">作息来源：' + esc(wake.source) + (wake.stale ? "（快照偏旧）" : "") + "</div>");
+  if (dd && dd.source_text) side.push('<div class="kv"><span>日程来源</span><span>' + esc(dd.source_text) + "</span></div>");
+  const sp = (dd && dd.suspended) || {};
+  if (sp && sp.event) side.push('<div class="kv"><span>被打断</span><span>' + esc(sp.event) + " · 还能回去 " + fmtNum(sp.ttl_left_minutes || 0) + " 分钟</span></div>");
+  // 作息只挑人能读的：configured_night 是 [23, 6] 这种小时数，
+  // night_start_hour / night_source 一类的原始键直接铺出来只会让人看不懂。
+  const nightWin = Array.isArray(routine.configured_night) && routine.configured_night.length === 2
+    ? String(routine.configured_night[0]).padStart(2, "0") + ":00–" + String(routine.configured_night[1]).padStart(2, "0") + ":00"
+    : "";
+  if (nightWin) side.push('<div class="kv"><span>夜里的时段</span><span>' + esc(nightWin) + "</span></div>");
+  if (typeof routine.sleep_need_hours === "number") side.push('<div class="kv"><span>需要的睡眠</span><span>' + fmtNum(routine.sleep_need_hours) + " 小时</span></div>");
+  const routineHtml = "";
+  const ops = '<div class="row"><div class="lbl"><b>重排 / 打断 / 继续</b><span class="hint">重排会重新生成今天剩下的段；打断会停下当前这段，继续是回去接着做</span></div>'
+    + '<div class="ctl" style="gap:8px;flex-wrap:wrap">'
+    + '<button class="btn primary" data-act="schedule" data-op="reset">重排今天</button>'
+    + '<button class="btn" data-act="schedule" data-op="interrupt">打断</button>'
+    + '<button class="btn" data-act="schedule" data-op="next">继续</button></div></div>';
+  const trackCard = card("今天的格子", dayTrack(segs) + '<div class="hint">按钟点画：有颜色的是排好的段，粉色竖线是现在，空白是没排。</div>');
+  page.innerHTML = '<div class="grid" style="margin-bottom:12px">' + trackCard + "</div>"
+    + '<div class="grid two">' + card("一天的线", tl) + card("睡眠与作息", side.join("") + routineHtml) + "</div>"
+    + '<div class="grid" style="margin-top:12px">' + card("日程操作", ops) + "</div>";
+}
+function dayTrack(segs) {
+  if (!Array.isArray(segs) || !segs.length) return "";
+  const toMin = function (t) {
+    const parts = String(t || "").split(":");
+    if (parts.length < 2) return null;
+    const h = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10);
+    if (!isFinite(h) || !isFinite(m)) return null;
+    return Math.max(0, Math.min(1440, h * 60 + m));
+  };
+  const blocks = segs.map(function (x) {
+    if (!x || typeof x !== "object") return "";
+    const a = toMin(x.start || x.begin);
+    const b = toMin(x.end);
+    if (a === null || b === null || b <= a) return "";
+    const left = (a / 1440) * 100;
+    const width = ((b - a) / 1440) * 100;
+    return '<i class="trkseg" style="left:' + left.toFixed(2) + "%;width:" + width.toFixed(2) + '%"></i>';
+  }).join("");
+  const now = new Date();
+  const nowPct = ((now.getHours() * 60 + now.getMinutes()) / 1440) * 100;
+  const ticks = [0, 6, 12, 18, 24].map(function (h) {
+    return '<b class="trktick" style="left:' + ((h / 24) * 100).toFixed(2) + '%">' + h + "</b>";
+  }).join("");
+  return '<div class="track"><div class="trkbar">' + blocks + '<span class="trknow" style="left:' + nowPct.toFixed(2) + '%"></span></div><div class="trkaxis">' + ticks + "</div></div>";
+}
+async function renderRelations(force) {
+  const page = $('[data-page="relations"]');
+  if (!page) return;
+  const rl = state.relQuery || (state.relQuery = { q: "", sort: "affection", offset: 0, all: false });
+  const query = q(state.role)
+    + "&q=" + encodeURIComponent(rl.q || "")
+    + "&sort=" + encodeURIComponent(rl.sort || "affection")
+    + "&offset=" + (rl.all ? 0 : (rl.offset || 0))
+    + (rl.all ? "&all=1" : "&limit=50");
+  if (force || !state.relations) {
+    try {
+      state.relations = await call("relations" + query);
+    } catch (e) {
+      state.relations = { available: false, reason: e.message, rows: [], stats: {} };
+    }
+  }
+  const r = state.relations || {};
+  if (!r.available) {
+    page.innerHTML = '<div class="empty">' + esc(r.reason || "读不到关系账本") + "</div>";
+    return;
+  }
+  const rows = Array.isArray(r.rows) ? r.rows : [];
+  const st = r.stats || {};
+  const valued = st.with_value == null ? "有数" : fmtNum(st.with_value) + " 人有数";
+  const head = kvRow("名下一共", st.count == null ? "—" : fmtNum(st.count))
+    + kvRow("有情绪档案", st.with_record == null ? "—" : fmtNum(st.with_record))
+    + kvRow("还没档案", st.without_record == null ? "—" : fmtNum(st.without_record))
+    + kvRow("平均好感", st.avg_affection == null ? "—" : fmtNum(st.avg_affection) + "（" + valued + "）")
+    + kvRow("最高好感", st.max_affection == null ? "—" : fmtNum(st.max_affection) + "（" + valued + "）")
+    + kvRow("钉死好感", st.pinned_count == null ? "—" : fmtNum(st.pinned_count));
+  const sortSel = [["affection", "按好感"], ["recent", "按最近说话"], ["turns", "按相处回合"]].map(function (pair) {
+    return "<option value=\"" + pair[0] + "\"" + (r.sort === pair[0] ? " selected" : "") + ">" + pair[1] + "</option>";
+  }).join("");
+  const from = rows.length ? (r.offset || 0) + 1 : 0;
+  const to = (r.offset || 0) + rows.length;
+  const bar = "<div class=\"toolbar\">"
+    + "<input id=\"relQ\" type=\"text\" placeholder=\"搜 QQ 号或称呼\" value=\"" + esc(rl.q || "") + "\">"
+    + "<button class=\"btn ghost\" data-act=\"rel_search\">搜</button>"
+    + "<select id=\"relSort\">" + sortSel + "</select>"
+    + "<button class=\"btn ghost\" data-act=\"rel_page\" data-op=\"prev\"" + (!rl.all && (r.offset || 0) > 0 ? "" : " disabled") + ">上一页</button>"
+    + "<button class=\"btn ghost\" data-act=\"rel_page\" data-op=\"next\"" + (!rl.all && r.has_more ? "" : " disabled") + ">下一页</button>"
+    + "<button class=\"btn ghost\" data-act=\"rel_all\">"
+    + (rl.all ? "只看一页" : "显示全部" + (st.count == null ? "" : "（" + fmtNum(st.count) + "）")) + "</button>"
+    + "<span class=\"hint\">" + (rl.all ? "全部 " + fmtNum(r.shown) + " 条都在这页" : "第 " + from + "–" + to + " 条" + (r.count === undefined ? "" : "，匹配 " + fmtNum(r.count)) + " 条") + "</span>"
+    + "</div>";
+  const list = rows.length ? rows.map(function (x) {
+    const aff = typeof x.affection === "number" ? x.affection : 0;
+    const affText = typeof x.affection === "number" ? fmtNum(x.affection) : "—";
+    const lib = typeof x.libido === "number" ? fmtNum(x.libido) : "—";
+    const agg = typeof x.aggression === "number" ? fmtNum(x.aggression) : "—";
+    const when = [x.first_met ? "认识于 " + x.first_met : "", x.last_interaction ? "最后说话 " + x.last_interaction : ""].filter(Boolean).join("　·　") || "还没有互动记录";
+    return '<div class="relrow" data-uid="' + esc(x.user_id) + '">'
+      + '<div class="who"><b>' + esc(x.nickname || x.user_id) + "</b><span>" + esc(x.user_id)
+      + (x.has_record ? "" : " · 还没有情绪档案") + (x.pinned != null ? " · 钉死 " + fmtNum(x.pinned) : "") + "</span>"
+      + '<div class="relbar"><i style="width:' + Math.max(0, Math.min(100, aff)).toFixed(1) + '%"></i></div></div>'
+      + '<div class="nums"><span>好感 <i>' + affText + "</i></span><span>欲望 <i>" + lib + "</i></span><span>攻击 <i>" + agg + "</i></span><span>回合 <i>" + (x.turns || 0) + "</i></span></div>"
+      + '<div class="ops"><input type="number" min="0" max="100" step="1" data-rel value="' + (typeof x.affection === "number" ? x.affection : "") + '" />'
+      + '<button class="btn" data-act="rel_aff">存好感</button>'
+      + '<button class="btn" data-act="rel_clear">清事件</button></div>'
+      + '<div class="hint" style="flex-basis:100%">' + esc(when) + "</div>"
+      + "</div>";
+  }).join("") : '<div class="empty">这个角色名下还没有任何用户。群里有人跟她说过话，或你手动改过一次好感，这里才会有人。</div>';
+  page.innerHTML = '<div class="grid two">' + card("关系总览", head)
+    + card("这一页改什么", '<div class="hint">改好感走和自由台同一条写入通道：0~100 越界直接拒绝。清事件只清行为服务里按人存的事件记忆，好感与回合数不动。名单在服务端翻页：一个角色名下可能有几千人。</div>') + "</div>"
+    + '<div class="grid" style="margin-top:12px">' + card("好友与关系", bar + list, "按好感从高到低；没有情绪档案的人显示 —，第一次写入会建档。") + "</div>";
+}
+
+function renderMind(s) {
+  const page = $("[data-page=\"mind\"]");
+  if (!page) return;
+  const p = isObj(s.psyche) ? s.psyche : {};
+  const brief = s.brief || {};
+  if (!Object.keys(p).length) {
+    page.innerHTML = "<div class=\"empty\">心理层没启用，或这个角色没有心理账。</div>";
+    return;
+  }
+  const head = [];
+  const unavailable = p.available === false;
+  if (unavailable) {
+    head.push("<div class=\"hint\">心理层没启用：" + esc(p.reason || "配置里关了 psyche，她没有心理账") + "。这一页只剩身体感受是真的。</div>");
+  } else if (typeof p.pressure === "number") {
+    head.push("<div class=\"big\">" + fmtNum(p.pressure * 100) + "%</div>");
+    head.push("<div class=\"hint\">主动压强 —— 越高越说明她心里憋着话</div>");
+    head.push("<div class=\"bar\"><i style=\"width:" + Math.min(100, p.pressure * 100) + "%\"></i></div>");
+  } else {
+    head.push("<div class=\"hint\">这一项暂时拿不到。</div>");
+  }
+  const needs = [];
+  if (p.need_label) needs.push("<div class=\"kv\"><span>最缺的需求</span><span>" + esc(p.need_label) + "</span></div>");
+  if (typeof p.need_deficit === "number") needs.push("<div class=\"kv\"><span>欠了多少</span><span>" + fmtNum(p.need_deficit) + "</span></div>");
+  if ((p.rumination || []).length) needs.push("<div class=\"kv\"><span>反复想</span><span>" + p.rumination.map(esc).join("、") + "</span></div>");
+  if (p.misread) needs.push("<div class=\"kv\"><span>可能看错</span><span>" + esc(p.misread) + "</span></div>");
+  const concerns = (p.concerns || []).length
+    ? "<ul class=\"feed\">" + p.concerns.map(function (c) {
+        return "<li>" + esc(c.text) + "<div class=\"meta\">" + (c.ruminating ? "正在反复想" : "记着，还没到发作的时候") + "</div></li>";
+      }).join("") + "</ul>"
+    : "<div class=\"hint\">眼下没有惦记的事。</div>";
+  const feelings = ((brief.self_state || {}).feelings || []);
+  const feel = feelings.length
+    ? "<ul class=\"feed\">" + feelings.map(function (f) {
+        return "<li>" + esc(f.text) + "<div class=\"meta\">身体感受 · 显著度近似 " + fmtNum(f.salience) + "</div></li>";
+      }).join("") + "</ul>"
+    : "<div class=\"hint\">没有显著的身体感受。</div>";
+  page.innerHTML = "<div class=\"grid two\">" + card("心理账", head.join("")) + card("需求与判断", needs.join("") || "<div class=\"hint\">—</div>") + card("惦记的事", concerns) + card("身体感受", feel) + "</div>";
+}
+
+$("#nav").addEventListener("click", function (e) {
+  const btn = e.target.closest("button[data-tab]");
+  if (btn) setTab(btn.dataset.tab);
+});
+$("#roleSel").addEventListener("change", function (e) {
+  state.role = e.target.value;
+  store.set("role", state.role);
+  const chip = $("#chipRole"); if (chip) chip.textContent = state.role ? "角色已选" : "无角色";
+  refresh();
+});
+$("#userInput").addEventListener("change", function (e) {
+  state.user = e.target.value.trim();
+  store.set("user", state.user);
+  refresh();
+});
+$("#btnRefresh").addEventListener("click", function () { refresh(); });
+$("#btnWeather").addEventListener("click", async function () {
+  if (!state.role) { toast("先在右上角选一个角色", "bad"); return; }
+  try {
+    const r = await call("free", { action: "weather_refresh", role_id: state.role });
+    toast(r && r.text ? "天气：" + r.text : "已经重新取过天气", "ok");
+    await refresh();
+  } catch (e) { toast(e.message, "bad"); }
+});
+$("#btnTheme").addEventListener("click", function () {
+  const cur = document.documentElement.getAttribute("data-theme");
+  document.documentElement.setAttribute("data-theme", cur === "dark" ? "light" : "dark");
+});
+/* ---------------- 自由台 ---------------- */
+const BODY_FIELDS = [
+  ["sleep_pressure", "困意"],
+  ["sleep_debt", "睡眠债"],
+  ["hunger", "饥饿"],
+  ["discomfort", "不适"],
+  ["chill", "发冷"],
+  ["arousal", "亢奋"],
+  ["social_desire", "想说话"],
+];
+
+function frow(label, hint, ctl) {
+  return "<div class='row'><div class='lbl'><b>" + esc(label) + "</b>" + (hint ? "<span class='hint'>" + esc(hint) + "</span>" : "") + "</div><div class='ctl'>" + ctl + "</div></div>";
+}
+
+function numBox(id, value, extra) {
+  const raw = value === undefined || value === null || value === "" ? "" : String(Math.round(Number(value) * 10) / 10);
+  return "<input type='number' style='width:92px' id='" + id + "' value='" + esc(raw) + "' " + (extra || "") + ">";
+}
+
+async function renderFree() {
+  if (!state.role) return renderEmptyState();
+  const page = $("[data-page=free]");
+  if (!page) return;
+  const snap = state.snap || {};
+  const soma = snap.soma || {};
+  const psy = snap.psyche || {};
+  const sched = snap.schedule || {};
+  const suspended = snap.suspended || {};
+  const brief = snap.brief || {};
+  const rel = brief.relationship || {};
+  const freeOn = typeof snap.panel_free_enabled === "boolean" ? snap.panel_free_enabled : true;
+  const cards = [];
+
+  cards.push(freeCard("写入总闸", [
+    "<div class='row'><div class='lbl'><b>允许面板直接写她的状态</b><span class='hint'>关掉后自由台所有写入都会被拒绝；设置页仍可改配置</span></div>",
+    "<div class='ctl'><button class='switch' data-switch='policy' aria-checked='" + (freeOn ? "true" : "false") + "' aria-label='写入总闸'></button></div></div>",
+  ].join(""), "默认开启"));
+
+  const bodyRows = BODY_FIELDS.map(function (f) {
+    return frow(f[1], "", numBox("body_" + f[0], soma[f[0]], "min='0' max='100' step='1'"));
+  }).join("");
+  cards.push(freeCard("身体（0~100）", bodyRows +
+    "<div class='row'><div class='ctl' style='gap:8px'><button class='btn primary' data-act='body'>写入身体</button><button class='btn' data-act='body_reset'>回出厂</button></div></div>",
+    "有一项越界就整批拒绝；睡着与否是算出来的，不在这里改"));
+
+  cards.push(freeCard("精力",
+    frow("精力值", "0 到上限，留空表示回满", numBox("energyVal", "", "min='0' step='1' placeholder='留空=满'") + "<button class='btn primary' data-act='energy'>写入</button>"),
+    "当前 " + (snap.energy_now === undefined ? "读不到" : Math.round(snap.energy_now))));
+
+  const axes = [["affection", "好感"], ["libido", "欲望"], ["aggression", "攻击性"]];
+  cards.push(freeCard("情绪三条轴", [
+    "<div class='field'><label>对谁（用户 ID）</label><input id='freeUser' value='" + esc(state.user || "") + "' placeholder='例如 123456789'><div class='hint'>好感、欲望、攻击性都按人记；留空就只能改身体、日程与记事。</div></div>",
+    frow("轴", "好感 0~100 / 欲望 0~50 / 攻击性 0~100", "<select id='moodAxis'>" + axes.map(function (a) { return "<option value='" + a[0] + "'>" + a[1] + "</option>"; }).join("") + "</select>" + numBox("moodVal", "", "min='0' step='0.1' placeholder='数值'") + "<button class='btn primary' data-act='mood'>写入</button>"),
+  ].join(""), state.user ? "当前用户：" + state.user : "先填用户 ID"));
+
+  const needs = snap.psyche_needs || [];
+  const needOpts = needs.map(function (n) { return "<option value='" + esc(n.key) + "'>" + esc(n.label) + "</option>"; }).join("");
+  const concerns = (psy.concerns || []).map(function (c) {
+    return "<li>" + esc(c.text) + (c.ruminating ? " <span class='tag'>正在反复想</span>" : "") + "</li>";
+  }).join("");
+  const concernsHtml = concerns ? "<ul class='feed'>" + concerns + "</ul>" : "<div class='hint'>她此刻没有惦记的事。</div>";
+  cards.push(freeCard("心事", [
+    frow("满足一个需求", "把欠的补上，主动压强会跟着降", "<select id='psyNeed'>" + needOpts + "</select>" + numBox("psyAmount", 1, "min='0.1' max='1' step='0.1'") + "<button class='btn primary' data-act='psyche' data-op='need'>满足</button>"),
+    frow("让她惦记一件事", "会进反刍，影响她主不主动开口", "<input id='psyText' placeholder='例如：他说过的话好像不算数'><button class='btn' data-act='psyche' data-op='concern_add'>记下</button>"),
+    frow("清空惦记或误读", "把她心里解不开的先结掉", "<button class='btn' data-act='psyche' data-op='concern_clear'>清空惦记</button><button class='btn' data-act='psyche' data-op='misread_clear'>清掉误读</button>"),
+  ].join("") + concernsHtml, psy.need_label ? "现在最缺的是：" + String(psy.need_label) : ""));
+
+  const schedRows = [
+    "<div class='kv'><span>此刻在做</span><span>" + esc(activityText(sched.activity) || sched.active || "还没有日程") + "</span></div>",
+    "<div class='kv'><span>今天分段</span><span>" + esc(sched.slots === undefined ? "—" : String(sched.slots)) + " 段</span></div>",
+    "<div class='kv'><span>醒来时刻</span><span>" + esc(sched.wake_at || "—") + "</span></div>",
+  ].join("");
+  const suspendedHtml = suspended && suspended.event
+    ? "<div class='kv'><span>被打断的</span><span>" + esc(suspended.event) + "（还能回去 " + esc(String(suspended.ttl_left_minutes || 0)) + " 分钟）</span></div>"
+    : "";
+  cards.push(freeCard("日程", schedRows + suspendedHtml +
+    "<div class='row'><div class='ctl' style='gap:8px;flex-wrap:wrap'>" +
+    "<button class='btn' data-act='schedule' data-op='reset'>重排今天</button>" +
+    "<button class='btn' data-act='schedule' data-op='interrupt'>打断此刻</button>" +
+    "<button class='btn' data-act='schedule' data-op='next'>接着做</button>" +
+    "<button class='btn' data-act='schedule' data-op='seed'>补第一段</button>" +
+    "</div></div>",
+    "重排与打断跟 /拟人 日程 走同一条路；补第一段只在今天还没分段时生效"));
+
+  cards.push(freeCard("往她下一轮塞一句话", [
+    "<div class='field'><label>这段话会连续注入，直到她真的说出口</label>",
+    "<textarea id='noteText' rows='3' placeholder='例如：你上次说想去看海，还算数吗？'></textarea></div>",
+    "<div class='row'><div class='ctl'><button class='btn primary' data-act='note'>塞进去</button></div></div>",
+  ].join(""), "记事会一直挂在提示词里，她说过一次就自动撤掉"));
+
+  const relRows = rel && (rel.stage_name || rel.affection !== undefined)
+    ? [
+        "<div class='kv'><span>关系阶段</span><span>" + esc(rel.stage_name || "—") + "</span></div>",
+        "<div class='kv'><span>好感</span><span>" + esc(rel.affection === undefined ? "—" : String(rel.affection)) + "</span></div>",
+        "<div class='kv'><span>认识</span><span>" + esc(rel.days === undefined ? "—" : String(rel.days)) + " 天</span></div>",
+        "<div class='kv'><span>说话轮次</span><span>" + esc(rel.turns === undefined ? "—" : String(rel.turns)) + "</span></div>",
+      ].join("")
+    : "<div class='hint'>填了用户 ID 才看得到关系。</div>";
+  cards.push(freeCard("关系（只读）", relRows, "阶段只能靠聊出来，这里不给跳——跳了等于改写关系史"));
+
+  // 不要拿 soma.social_desire 顶替：那是「想说话的强度」，不是社交电量，
+  // 两者方向、量纲都不同，混用会让同一个数在两张卡上一个 100 一个 0.1。
+  const socialNow = isObj(snap.social) && snap.social.value !== undefined ? snap.social : null;
+  cards.push(freeCard("社交电量",
+    "<div class='kv'><span>现在</span><span>" + (socialNow ? fmtNum(socialNow.value) : "读不到") + "</span></div>" +
+    "<div class='row'><div class='ctl'><button class='btn' data-act='social'>回满</button></div></div>",
+    "社交电量只有「回满」一个写入口：服务本身没有 set_value"));
+
+  cards.push(freeCard("穿搭",
+    "<div class='field'><label>这一轮她穿什么（留空 = 清掉覆盖，回到按日程生成）</label><input id='outfitVal' value='" + esc(typeof snap.outfit === "string" ? snap.outfit : "") + "' placeholder='例如 深灰针织衫 + 长裙'></div>" +
+    "<div class='row'><div class='ctl'><button class='btn primary' data-act='outfit'>写入</button></div></div>",
+    "只覆盖当前这一轮，不写进人设"));
+
+  cards.push(freeCard("批量好感",
+    "<div class='field'><label>一行一个「用户ID,好感」</label><textarea id='pairsText' rows='3' placeholder='10001,62 10002,40'></textarea><div class='hint'>一行一条，换行分隔；一条不合格就整批拒绝</div></div>" +
+    "<div class='row'><div class='ctl'><button class='btn primary' data-act='affection_batch'>批量写入</button></div></div>",
+    "逐条走 set_affection，与单条写入同一套区间"));
+
+  cards.push(freeCard("导出全量数据",
+    "<div class='row'><div class='lbl'><b>状态 + 自我 + 目标 + 经历 + 决策 + 日程 + 设置</b><span class='hint'>一次打包成 JSON 下载</span></div></div>" +
+    "<div class='row'><div class='ctl'><button class='btn primary' data-act='export'>下载 JSON</button></div></div>",
+    "导出的是插件真数据，不是页面上的文字"));
+
+  page.innerHTML = "<div class='free-grid'>" + cards.join("") + "</div>";
+}
+
+function freeCard(title, rowsHtml, hint) {
+  return "<div class=\"free-card\"><h3>" + esc(title) + "</h3>" + rowsHtml + (hint ? "<div class=\"hint\">" + esc(hint) + "</div>" : "") + "</div>";
+}
+
+async function freeWrite(action, extra) {
+  const body = Object.assign({ action: action, role_id: state.role }, extra || {});
+  const userInput = $("#freeUser");
+  if (userInput && userInput.value.trim()) {
+    state.user = userInput.value.trim();
+    store.set("user", state.user);
+    const ui = $("#userInput");
+    if (ui) ui.value = state.user;
+  }
+  if (!body.user_id && state.user && (action === "affection" || action === "mood" || action === "psyche")) body.user_id = state.user;
+  try {
+    const res = await call("free", body);
+    toast(res && res.effective !== undefined ? "已写入，生效值 " + res.effective : "已写入", "ok");
+    return res;
+  } catch (e) {
+    toast(e.message, "bad");
+    return null;
+  }
+}
+
+$("#scroll").addEventListener("click", async function (e) {
+  const goBtn = e.target.closest("button[data-go]");
+  if (goBtn) {
+    const go = goBtn.dataset.go;
+    if (go === "settings") setTab("settings");
+    else if (go === "diag") setTab("diag");
+    else if (go === "reload") { boot(); return; }  /* 重新拉 bootstrap：只 refresh 会继续用上一次拿到的空角色表 */
+    else refresh();
+    return;
+  }
+  const sw = e.target.closest("button[data-switch=policy]");
+  if (sw) {
+    const next = sw.getAttribute("aria-checked") !== "true";
+    const res = await freeWrite("policy", { enabled: next });
+    if (res) sw.setAttribute("aria-checked", next ? "true" : "false");
+    return;
+  }
+  const btn = e.target.closest("button[data-act]");
+  if (!btn) return;
+  const act = btn.dataset.act;
+  if (act === "rel_all") {
+    const rl = state.relQuery || (state.relQuery = { q: "", sort: "affection", offset: 0, all: false });
+    rl.all = !rl.all;
+    rl.offset = 0;
+    state.relations = null;
+    await renderRelations(true);
+    return;
+  }
+  if (act === "rel_page") {
+    const rl = state.relQuery || (state.relQuery = { q: "", sort: "affection", offset: 0 });
+    if (btn.dataset.op === "prev") rl.offset = Math.max(0, (rl.offset || 0) - 50);
+    else rl.offset = (rl.offset || 0) + 50;
+    state.relations = null;
+    await renderRelations(true);
+    return;
+  }
+  if (act === "rel_search") {
+    const rl = state.relQuery || (state.relQuery = { q: "", sort: "affection", offset: 0 });
+    const box = $("#relQ");
+    rl.q = box ? box.value.trim() : "";
+    rl.offset = 0;
+    state.relations = null;
+    await renderRelations(true);
+    return;
+  }
+  if (act === "goal_search") {
+    const box = $("#goalQ");
+    state.goalQ = box ? box.value.trim() : "";
+    renderGoals();
+    return;
+  }
+  if (act === "mem_page") {
+    const mq = state.memQuery || (state.memQuery = { q: "", offset: 0 });
+    if (btn.dataset.op === "prev") mq.offset = Math.max(0, (mq.offset || 0) - 30);
+    else mq.offset = (mq.offset || 0) + 30;
+    state.memory = null;
+    await renderMemory(true);
+    return;
+  }
+  if (act === "mem_kind") {
+    const mq = state.memQuery || (state.memQuery = { q: "", offset: 0 });
+    const sel = $("#memKind");
+    mq.kind = sel ? sel.value : "";
+    mq.offset = 0;
+    state.memory = null;
+    await renderMemory(true);
+    return;
+  }
+  if (act === "mem_search") {
+    const mq = state.memQuery || (state.memQuery = { q: "", offset: 0 });
+    const box = $("#memQ");
+    mq.q = box ? box.value.trim() : "";
+    mq.offset = 0;
+    state.memory = null;
+    await renderMemory(true);
+    return;
+  }
+  if (await handleNewAct(act, btn)) return;
+  if (act === "body") {
+    const values = {};
+    BODY_FIELDS.forEach(function (f) {
+      const el = $("#body_" + f[0]);
+      if (el && el.value.trim() !== "") values[f[0]] = Number(el.value);
+    });
+    if (!Object.keys(values).length) { toast("身体七项都是空的，没东西可写", "bad"); return; }
+    const res = await freeWrite("body", { values: values });
+    if (res) refresh();
+  } else if (act === "body_reset") {
+    const res = await freeWrite("body_reset", {});
+    if (res) refresh();
+  } else if (act === "energy") {
+    const raw = $("#energyVal").value.trim();
+    const res = await freeWrite("energy", { value: raw === "" ? null : Number(raw) });
+    if (res) refresh();
+  } else if (act === "mood") {
+    const res = await freeWrite("mood", { axis: $("#moodAxis").value, value: Number($("#moodVal").value) });
+    if (res) refresh();
+  } else if (act === "note") {
+    const text = $("#noteText").value.trim();
+    if (!text) { toast("先写一句话", "bad"); return; }
+    const res = await freeWrite("note", { text: text });
+    if (res) refresh();
+  } else if (act === "psyche") {
+    const op = btn.dataset.op;
+    const extra = { op: op };
+    if (op === "need") { extra.need = $("#psyNeed").value; extra.amount = Number($("#psyAmount").value); }
+    if (op === "concern_add") {
+      const t = $("#psyText").value.trim();
+      if (!t) { toast("先写一句让她惦记的话", "bad"); return; }
+      extra.text = t;
+    }
+    const res = await freeWrite("psyche", extra);
+    if (res) refresh();
+  } else if (act === "schedule") {
+    const res = await freeWrite("schedule", { op: btn.dataset.op });
+    if (res) refresh();
+  }
+});
+/* ── 新增页：角色 / 自我 / 目标 / 记忆 ─────────────────────────────── */
+function rowKV(k, v) {
+  return "<div class=\"kv\"><span>" + esc(k) + "</span><span>" + esc(v == null || v === "" ? "—" : v) + "</span></div>";
+}
+function tagOf(text, kind) {
+  return "<span class=\"tag " + (kind || "") + "\">" + esc(text) + "</span>";
+}
+function barOf(pct) {
+  return "<div class=\"bar\"><i style=\"width:" + Math.max(0, Math.min(100, Number(pct) || 0)) + "%\"></i></div>";
+}
+
+/* 角色页：这里能当场把桶里的号接进来，直接解决「面板打不开是因为没实例」 */
+async function renderRoles(force) {
+  const page = $("[data-page=\"roles\"]");
+  if (!page) return;
+  const sub = $("#pageSub");
+  if (sub) sub.textContent = "接入、预置与旧桶";
+  if (!state.roles || force) {
+    page.innerHTML = "<div class=\"skel\"></div>";
+    try { state.roles = await call("roles"); }
+    catch (e) { page.innerHTML = "<div class=\"empty\">" + esc(e.message) + "</div>"; return; }
+  }
+  const d = state.roles || {};
+  if (d.available === false) {
+    page.innerHTML = "<div class=\"empty\">" + esc(d.reason || "角色管理器还没启动") + "</div>";
+    return;
+  }
+  const live = d.live || [];
+  const liveRows = live.length
+    ? live.map(function (r) {
+        return "<div class=\"row\"><div class=\"lbl\"><b>" + esc(r.char_name || r.role_id) + "</b>" +
+          "<span class=\"mono\">" + esc(r.role_id) + "</span></div><div class=\"ctl\">" +
+          (r.live ? tagOf("已接入", "ok") : tagOf("未实例", "warn")) +
+          "<button class=\"btn\" data-act=\"pick\" data-role=\"" + esc(r.role_id) + "\">设为当前</button></div></div>";
+      }).join("")
+    : "<div class=\"hint\">一个都还没有。</div>";
+  const attachCard = card("把这个号接进来", [
+    "<div class=\"field\"><label>角色号（QQ 号 / 群号 / 人设路由，跟指令里用的一样）</label>",
+    "<input type=\"text\" id=\"attachRole\" placeholder=\"例如 123456789\"></div>",
+    "<div class=\"row\"><div class=\"ctl\"><button class=\"btn primary\" data-act=\"attach\">当场接入</button></div></div>",
+  ].join(""), "接入走的是 role_manager.get_or_create，与聊天里第一句话建实例同一条路；不写任何伪造状态");
+  const preset = d.preset || [];
+  const presetCard = preset.length ? card("预置角色号", preset.slice(0, 12).map(function (id) {
+    return "<div class=\"row\"><div class=\"lbl\"><span class=\"mono\">" + esc(id) + "</span></div><div class=\"ctl\"><button class=\"btn\" data-act=\"pick\" data-role=\"" + esc(id) + "\">设为当前</button></div></div>";
+  }).join(""), "来自配置 preset_role_ids") : "";
+  const persona = d.persona || [];
+  const personaCard = persona.length ? card("人设路由", persona.slice(0, 12).map(function (id) {
+    return rowKV(id, "已路由");
+  }).join(""), "这些号会按人设分到不同角色桶") : "";
+  const legacy = d.legacy || [];
+  const legacyCard = legacy.length ? card("旧数据桶（待迁移）", legacy.slice(0, 10).map(function (b) {
+    const rid = b.role_id || b.id || "";
+    return "<div class=\"row\"><div class=\"lbl\"><b>" + esc(b.char_name || rid) + "</b><span class=\"mono\">" + esc(rid) + "</span></div><div class=\"ctl\">" + esc(String(b.users == null ? "" : b.users + " 个用户")) + "</div></div>";
+  }).join(""), "旧版角色桶（BOT 桶）里的残留数据：不影响运行，诊断页能看到它们属于谁") : "";
+  const failed = d.failed || [];
+  const failedCard = failed.length ? card("加载失败的角色", failed.map(function (f) {
+    return rowKV(f.role_id, f.at || "失败");
+  }).join(""), "失败通常是缺字段或状态文件损坏，诊断页能看原因") : "";
+  page.innerHTML = "<div class=\"grid\">" +
+    card("已接入角色", liveRows, "点「设为当前」只切面板看谁，不影响插件运行") +
+    "</div>" +
+    "<div class=\"grid two\" style=\"margin-top:12px\">" + attachCard + presetCard + personaCard + legacyCard + failedCard + "</div>";
+}
+
+/* 自我页：认知条目 + 私生活与授权 */
+const PACE_TEXT = { steady: "平稳", slow: "慢热", fast: "急", varied: "多变", calm: "安静", playful: "爱闹" };
+async function renderSelf(force) {
+  const page = $("[data-page=\"self\"]");
+  if (!page) return;
+  const sub = $("#pageSub");
+  if (sub) sub.textContent = "她的自我认知、私生活主权与授权";
+  if (!state.self || force) {
+    page.innerHTML = "<div class=\"skel\"></div>";
+    try { state.self = await call("self" + q(state.role, "")); }
+    catch (e) { page.innerHTML = "<div class=\"empty\">" + esc(e.message) + "</div>"; return; }
+  }
+  const d = state.self || {};
+  if (d.available === false) {
+    page.innerHTML = "<div class=\"empty\">" + esc(d.reason || "自我模型还没启动") + "</div>";
+    return;
+  }
+  const counts = d.counts || {};
+  const head = card("现在有多少条", [
+    rowKV("已确认", counts.stable == null ? "—" : String(counts.stable)),
+    rowKV("候选", counts.candidate == null ? String((d.candidates || []).length) : String(counts.candidate)),
+    rowKV("有争议", counts.disputed == null ? "—" : String(counts.disputed)),
+  ].join(""), "这些是模型自己攒出来的认知，面板只做确认/改写/退役，不凭空新增");
+  const entryRows = function (list, actions) {
+    if (!list || !list.length) return "<div class=\"hint\">还没有。</div>";
+    return list.map(function (it) {
+      const acts = actions.map(function (a) {
+        return "<button class=\"btn\" data-act=\"self\" data-op=\"" + a.op + "\" data-id=\"" + esc(it.id) + "\">" + esc(a.label) + "</button>";
+      }).join("");
+      return "<div class=\"row\"><div class=\"lbl\"><b>" + esc(it.statement) + "</b>" +
+        "<span class=\"mono\">" + esc(it.kind) + " · " + esc(it.source) + " · 置信 " + esc(String(it.confidence)) + " · " + esc(it.seen || "—") + "</span>" +
+        (it.sensitive ? "<span class=\"hint\">敏感条目</span>" : "") + "</div><div class=\"ctl\" style=\"gap:6px;flex-wrap:wrap\">" + acts + "</div></div>";
+    }).join("");
+  };
+  const stableCard = card("已确认的自我认知", entryRows(d.stable, [
+    { op: "retire", label: "退役" },
+    { op: "disputed", label: "标记争议" },
+    { op: "fill", label: "改写" },
+  ]), "退役不会删历史，只是不再注入");
+  const candCard = card("候选", entryRows(d.candidates, [
+    { op: "promote", label: "确认" },
+    { op: "retire", label: "退役" },
+  ]), "确认就是把「可能是」变成「是」");
+  const dispCard = card("有争议", entryRows(d.disputed, [
+    { op: "promote", label: "确认" },
+    { op: "retire", label: "退役" },
+  ]), "有争议的条目在注入时会带上不确定语气");
+
+  const p = d.private || {};
+  const privRows = p.available === false ? "<div class=\"hint\">私生活层还没起来。</div>" : [
+    rowKV("性子", PACE_TEXT[p.pace] || p.pace || "—"),
+    rowKV("独处需要", (p.solitude_need == null ? "—" : p.solitude_need + "%")),
+    rowKV("事后要缓", (p.aftercare_need == null ? "—" : p.aftercare_need + "%")),
+    rowKV("此刻倾向", (p.orientation_text || "—")),
+    rowKV("余韵", (p.recovery_left_minutes ? p.recovery_left_minutes + " 分钟" : "没有")),
+    rowKV("身体自主", p.autonomy || "—"),
+    (p.prefs && p.prefs.length ? rowKV("偏好", p.prefs.join("、")) : ""),
+    (p.boundaries && p.boundaries.length ? rowKV("边界", p.boundaries.map(function (b) { return (b.level === "hard" ? "【硬】" : "【软】") + (b.text || ""); }).join("、")) : ""),
+  ].join("");
+  const orientBtns = ["approach", "alone", "neutral"].map(function (v) {
+    const label = v === "approach" ? "想被靠近" : (v === "alone" ? "想自己待着" : "没倾向");
+    return "<button class=\"btn\" data-act=\"self\" data-op=\"orientation\" data-value=\"" + v + "\">" + label + "</button>";
+  }).join("");
+  const privCard = card("她的私生活", privRows + "<div class=\"row\"><div class=\"lbl\"><b>此刻的倾向</b><span class=\"hint\">切到「想自己待着」之后，她会在 6 小时内慢慢回到中性</span></div><div class=\"ctl\" style=\"gap:6px;flex-wrap:wrap\">" + orientBtns + "</div></div>");
+
+  const grants = p.grants || [];
+  const grantRows = grants.length ? grants.map(function (g) {
+    return "<div class=\"row\"><div class=\"lbl\"><b>" + esc(g.user_id) + "</b><span>" +
+      esc("第 " + g.level + " 级 · " + (g.basis || "没有写依据") + " · " + (g.since || "—") + (g.revoked ? " · 已撤回" : "")) +
+      "</span></div><div class=\"ctl\"><button class=\"btn\" data-act=\"self\" data-op=\"revoke\" data-user=\"" + esc(g.user_id) + "\">撤回</button></div></div>";
+  }).join("") : "<div class=\"hint\">还没有给任何人授权。</div>";
+  const grantCard = card("亲密授权", grantRows +
+    "<div class=\"field\"><label>授予某人（用户 ID）</label><div style=\"display:flex;gap:8px\">" +
+    "<input type=\"text\" id=\"grantUser\" placeholder=\"用户 ID\" style=\"flex:1\">" +
+    "<select id=\"grantLevel\"><option value=\"1\">第 1 级</option><option value=\"2\">第 2 级</option><option value=\"3\">第 3 级</option></select>" +
+    "<button class=\"btn primary\" data-act=\"self\" data-op=\"grant\">授予</button></div></div>",
+    "授权是她给出去的许可，带依据、可撤回；没有授权时按好感动态估计，那条会写明是估计");
+
+  const editCard = card("改写一条", [
+    "<div class=\"field\"><label>条目 ID（点上面「改写」会自动填进来）</label>",
+    "<input type=\"text\" id=\"editId\" placeholder=\"条目 ID\"></div>",
+    "<div class=\"field\"><label>换成更准确的说法</label>",
+    "<input type=\"text\" id=\"editText\" placeholder=\"例如：她其实不讨厌热闹，只是需要先安静一会儿\"></div>",
+    "<div class=\"row\"><div class=\"ctl\"><button class=\"btn primary\" data-act=\"self\" data-op=\"edit_apply\">保存改写</button></div></div>",
+  ].join(""), "改写算一次 revision，原文会保留在历史里");
+  page.innerHTML = "<div class=\"grid three\">" + head + "</div>" +
+    "<div class=\"grid two\" style=\"margin-top:12px\">" + stableCard + candCard + dispCard + privCard + grantCard + editCard + "</div>";
+}
+
+/* 目标页：只读，目标由模型自己立 */
+async function renderGoals(force) {
+  const page = $("[data-page=\"goals\"]");
+  if (!page) return;
+  const sub = $("#pageSub");
+  if (sub) sub.textContent = "她自己在推进的事（只读）";
+  if (!state.goals || force) {
+    page.innerHTML = "<div class=\"skel\"></div>";
+    try { state.goals = await call("goals" + q(state.role, "")); }
+    catch (e) { page.innerHTML = "<div class=\"empty\">" + esc(e.message) + "</div>"; return; }
+  }
+  const d = state.goals || {};
+  if (d.available === false) {
+    page.innerHTML = "<div class=\"empty\">" + esc(d.reason || "目标存储还没启动") + "</div>";
+    return;
+  }
+  const goalCard = function (g) {
+    return "<div class=\"card\"><h3>" + esc(g.title) + " · " + tagOf(g.status_text, g.status === "active" ? "ok" : "warn") + "</h3>" +
+      (g.cause ? "<div class=\"hint\">" + esc(g.cause) + "</div>" : "") +
+      barOf(g.progress) +
+      rowKV("进度", g.progress + "%") +
+      rowKV("优先级", g.priority + "（1 最高）") +
+      (g.next_step ? rowKV("下一步", g.next_step) : "") +
+      (g.last_action ? rowKV("上一次", g.last_action) : "") +
+      (g.obstacles && g.obstacles.length ? rowKV("卡在哪", g.obstacles.join("；")) : "") +
+      (g.evidence && g.evidence.length ? rowKV("依据", g.evidence.join("、")) : "") +
+      rowKV("建立", g.created || "—") +
+      rowKV("更新", g.updated || "—") +
+      (g.history && g.history.length ? "<div class=\"hint\">最近：" + esc(g.history.map(function (h) { return (h.at || "") + " " + (h.action || "") + (h.note ? "（" + h.note + "）" : ""); }).join(" / ")) + "</div>" : "") +
+      "</div>";
+  };
+  const allActive = d.active || [];
+  const allPaused = d.paused || [];
+  const gq = String(state.goalQ || "").trim().toLowerCase();
+  const keep = function (g) {
+    if (!gq) return true;
+    const hay = [g.title, g.cause, g.next_step, g.last_action, (g.obstacles || []).join(" ")].join(" ").toLowerCase();
+    return hay.indexOf(gq) >= 0;
+  };
+  const active = allActive.filter(keep);
+  const paused = allPaused.filter(keep);
+  const bar = "<div class=\"toolbar\">"
+    + "<input id=\"goalQ\" type=\"text\" placeholder=\"搜目标标题、卡点或下一步\" value=\"" + esc(state.goalQ || "") + "\">"
+    + "<button class=\"btn ghost\" data-act=\"goal_search\">搜</button>"
+    + "<span class=\"hint\">进行中 " + active.length + " / " + allActive.length + "，暂停 " + paused.length + " / " + allPaused.length + "</span>"
+    + "</div>";
+  page.innerHTML = bar + "<div class=\"grid two\">" +
+    (active.length ? active.map(goalCard).join("") : card("进行中", "<div class=\"hint\">" + (gq ? "没有匹配的目标。" : "她现在没有在推进的事。") + "</div>")) +
+    "</div>" +
+    (paused.length ? "<div class=\"grid two\" style=\"margin-top:12px\">" + paused.map(goalCard).join("") + "</div>" : "");
+}
+
+/* 记忆页：经历与决策，只读 */
+async function renderMemory(force) {
+  const page = $("[data-page=\"memory\"]");
+  if (!page) return;
+  const sub = $("#pageSub");
+  if (sub) sub.textContent = "她记得的事与她做过的判断（只读）";
+  const mq = state.memQuery || (state.memQuery = { q: "", offset: 0, kind: "" });
+  const query = q(state.role, "")
+    + "&q=" + encodeURIComponent(mq.q || "")
+    + "&kind=" + encodeURIComponent(mq.kind || "")
+    + "&offset=" + (mq.offset || 0)
+    + "&limit=30";
+  if (!state.memory || force) {
+    page.innerHTML = "<div class=\"skel\"></div>";
+    try { state.memory = await call("memory" + query); }
+    catch (e) { page.innerHTML = "<div class=\"empty\">" + esc(e.message) + "</div>"; return; }
+  }
+  const d = state.memory || {};
+  if (d.available === false) {
+    page.innerHTML = "<div class=\"empty\">" + esc(d.reason || "记忆层还没启动") + "</div>";
+    return;
+  }
+  const exp = d.experience || {};
+  const expRows = exp.available === false ? "<div class=\"hint\">" + esc(exp.reason || "读不到") + "</div>"
+    : (exp.items || []).length
+      ? exp.items.map(function (x) {
+          return "<div class=\"tl\"><div class=\"t\">" + esc(x.at || "—") + " · " + esc(x.kind) + (x.who ? " · " + esc(x.who) : "") + "</div><div class=\"d\">" + esc(x.what) + "</div></div>";
+        }).join("")
+      : "<div class=\"hint\">还没有记下什么。</div>";
+  const dec = d.decisions || {};
+  const decRows = dec.available === false ? "<div class=\"hint\">" + esc(dec.reason || "读不到") + "</div>" : [
+    (dec.pending || []).length ? "<div class=\"hint\">还没结算的</div>" + dec.pending.map(function (x) {
+      return "<div class=\"feed\"><li>" + esc(x.context || "") + "<div class=\"meta\">" + esc(x.kind) + " · " + esc(x.at || "") + (x.chosen ? " · 选了：" + esc(x.chosen) : "") + "</div></li></div>";
+    }).join("") : "",
+    (dec.items || []).length ? "<div class=\"hint\" style=\"margin-top:10px\">最近的判断</div>" + dec.items.map(function (x) {
+      return "<div class=\"tl\"><div class=\"t\">" + esc(x.at || "—") + " · " + esc(x.kind) + (x.settled ? " · 已结算" : " · 未结算") + "</div><div class=\"d\">" + esc(x.context || "") + "</div>" + (x.chosen ? "<div class=\"hint\">选了：" + esc(x.chosen) + "</div>" : "") + (x.outcome ? "<div class=\"hint\">结果：" + esc(x.outcome) + "</div>" : "") + "</div>";
+    }).join("") : "",
+  ].join("");
+  const expFrom = (exp.shown ? (exp.offset || 0) + 1 : 0);
+  const expTo = (exp.offset || 0) + (exp.shown || 0);
+  const memBar = "<div class=\"toolbar\">"
+    + "<input id=\"memQ\" type=\"text\" placeholder=\"搜经历里的人和事\" value=\"" + esc(mq.q || "") + "\">"
+    + "<button class=\"btn ghost\" data-act=\"mem_search\">搜</button>"
+    + "<select id=\"memKind\" data-act=\"mem_kind\">"
+    + "<option value=\"\">全部类型</option>"
+    + (exp.kinds || []).map(function (k) {
+        return "<option value=\"" + esc(k) + "\"" + ((mq.kind || "") === k ? " selected" : "") + ">" + esc(k) + "</option>";
+      }).join("")
+    + "</select>"
+    + "<button class=\"btn ghost\" data-act=\"mem_page\" data-op=\"prev\"" + ((exp.offset || 0) > 0 ? "" : " disabled") + ">上一页</button>"
+    + "<button class=\"btn ghost\" data-act=\"mem_page\" data-op=\"next\"" + (exp.has_more ? "" : " disabled") + ">下一页</button>"
+    + "<span class=\"hint\">第 " + expFrom + "–" + expTo + " 条"
+    + (exp.matched === undefined ? "" : "，匹配 " + fmtNum(exp.matched)) + " / 共 " + (exp.count == null ? "—" : fmtNum(exp.count)) + " 条</span>"
+    + "</div>";
+  page.innerHTML = "<div class=\"grid two\">" +
+    card("经历（" + (exp.count == null ? "—" : exp.count) + " 条）", memBar + expRows, "她记住的「发生了什么」，由模型自己写；搜的是全量经历，不只是这一页") +
+    card("决策", decRows, "她做过的判断与结果，只读——手动加就是替她思考") +
+    "</div>";
+}
+
+/* 「此刻」页补的两块：她自己的状态、主动机会与材料 */
+function stateCards(s) {
+  const social = isObj(s.social) && s.social.value !== undefined ? s.social : null;
+  const weather = isObj(s.weather) ? s.weather : null;
+  const process = isObj(s.process) ? s.process : null;
+  const outfit = s.outfit;
+  const rows = [];
+  if (social) {
+    rows.push("<div class=\"kv\"><span>社交电量</span><span>" + fmtNum(social.value) + "</span></div>");
+    rows.push("<div class=\"bar\"><i style=\"width:" + Math.max(0, Math.min(100, Number(social.value) || 0)) + "%\"></i></div>");
+    if (social.text) rows.push("<div class=\"hint\">" + esc(social.text) + "</div>");
+  }
+  if (weather) {
+    const bits = [];
+    if (weather.env) bits.push(weather.env);
+    else if (weather.weather) bits.push(weather.weather);
+    else if (weather.text) bits.push(weather.text);
+    if (weather.temperature != null && !weather.env) bits.push(weather.temperature + "°C");
+    if (weather.location) bits.push(weather.location);
+    if (weather.stale) bits.push("（数据可能过期）");
+    rows.push("<div class=\"kv\"><span>天气</span><span>" + esc(bits.join(" · ") || "读不到") + "</span></div>");
+  }
+  if (outfit) rows.push("<div class=\"kv\"><span>穿着</span><span>" + esc(typeof outfit === "string" ? outfit : JSON.stringify(outfit)) + "</span></div>");
+  if (process) {
+    const text = process.activity || process.text || process.doing || "";
+    if (text) rows.push("<div class=\"kv\"><span>手上</span><span>" + esc(text) + "</span></div>");
+  }
+  if (!rows.length) return "";
+  return card("她自己这会儿", rows.join(""));
+}
+
+function chanceCard(s) {
+  const ops = s.opportunities;
+  const mats = s.materials;
+  const rows = [];
+  if (Array.isArray(ops) && ops.length) {
+    rows.push("<div class=\"hint\">现在可以主动做的事</div><ul class=\"feed\">" + ops.slice(0, 6).map(function (o) {
+      if (typeof o === "string") return "<li>" + esc(o) + "</li>";
+      const head = o.title || o.text || o.reason || o.kind || "一件事";
+      const meta = [o.source, o.detail, typeof o.expires_at === "number" ? "到 " + fmtTime(o.expires_at) : ""]
+        .filter(function (x) { return x !== undefined && x !== null && String(x).trim() !== ""; }).join(" · ");
+      return "<li>" + esc(head) + (meta ? "<div class=\"meta\">" + esc(meta) + "</div>" : "") + "</li>";
+    }).join("") + "</ul>");
+  }
+  if (Array.isArray(mats) && mats.length) {
+    rows.push("<div class=\"hint\">能拿来用的材料</div><ul class=\"feed\">" + mats.slice(0, 6).map(function (m) {
+      if (typeof m === "string") return "<li>" + esc(m) + "</li>";
+      const head = m.title || m.text || m.summary || m.what || m.kind || "一份材料";
+      const meta = [m.source, m.who, m.at ? fmtTime(m.at) : ""].filter(function (x) { return x !== undefined && x !== null && String(x).trim() !== ""; }).join(" · ");
+      return "<li>" + esc(head) + (meta ? "<div class=\"meta\">" + esc(meta) + "</div>" : "") + "</li>";
+    }).join("") + "</ul>");
+  }
+  if (!rows.length) return "";
+  return card("主动与材料", rows.join(""), "这两块读的是门面 opportunities / materials，没有就是没有");
+}
+
+
+/* ── 新页交互（接入角色、自我操作、导出） ───────────────────────── */
+async function reloadRolePicker() {
+  try {
+    const boot = await call("bootstrap");
+    state.boot = boot;
+    const roles = boot.roles || [];
+    const sel = $("#roleSel");
+    if (sel) {
+      sel.innerHTML = roles.length ? roles.map(function (r) {
+        return "<option value=\"" + esc(r.role_id) + "\">" + esc(r.char_name || r.role_id) + "</option>";
+      }).join("") : "<option value=\"\">（还没有角色）</option>";
+      sel.value = state.role;
+    }
+    const chip = $("#chipRole");
+    if (chip) chip.textContent = state.role ? "角色已选" : "无角色";
+  } catch (e) { /* 选择器刷新失败不该挡住主流程 */ }
+}
+
+async function apiAttach() {
+  const el = $("#attachRole");
+  const rid = el ? el.value.trim() : "";
+  if (!rid) { toast("先填角色号", "bad"); return; }
+  try {
+    const res = await call("roles/attach", { role_id: rid });
+    toast(res.message || ("已接入 " + rid), "ok");
+    state.roles = null;
+    if (res.role_id) { state.role = res.role_id; store.set("role", state.role); }
+    await reloadRolePicker();
+    await renderRoles(true);
+  } catch (e) { toast(e.message, "bad"); }
+}
+
+async function apiSelf(payload) {
+  try {
+    const body = Object.assign({ role_id: state.role }, payload || {});
+    const res = await call("self/act", body);
+    toast((res && res.message) || "已写入", "ok");
+    state.self = null;
+    await renderSelf(true);
+    return res;
+  } catch (e) { toast(e.message, "bad"); return null; }
+}
+
+async function exportAll() {
+  if (!state.role) { toast("先选一个角色", "bad"); return; }
+  toast("正在打包全量数据…", "");
+  try {
+    const data = await call("export" + q(state.role, ""));
+    const text = JSON.stringify(data, null, 2);
+    const blob = new Blob([text], { type: "application/json;charset=utf-8" });
+    const a = document.createElement("a");
+    const name = (data.meta && data.meta.char_name) ? data.meta.char_name : state.role;
+    a.href = URL.createObjectURL(blob);
+    a.download = "humanoid-" + String(name).replace(/[^\w\u4e00-\u9fa5-]+/g, "_") + "-" +
+      new Date().toISOString().slice(0, 19).replace(/[:T]/g, "") + ".json";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      URL.revokeObjectURL(a.href);
+      if (a.parentNode) a.parentNode.removeChild(a);
+    }, 1200);
+    toast("已导出 " + (text.length / 1024).toFixed(1) + " KB", "ok");
+  } catch (e) { toast(e.message, "bad"); }
+}
+
+async function handleNewAct(act, btn) {
+  if (act === "attach") { await apiAttach(); return true; }
+  if (act === "weather") {
+    try {
+      const r = await call("free", { action: "weather_refresh", role_id: state.role });
+      toast(r && r.text ? "天气：" + r.text : "已经重新取过天气", "ok");
+      await refresh();
+    } catch (e) { toast(e.message, "bad"); }
+    return true;
+  }
+  if (act === "rel_aff" || act === "rel_clear") {
+    const row = btn.closest("[data-uid]");
+    const uid = row ? row.dataset.uid : "";
+    if (!uid) { toast("没找到这一行对应的用户", "bad"); return true; }
+    if (act === "rel_aff") {
+      const input = row.querySelector("input[data-rel]");
+      const v = input ? Number(input.value) : NaN;
+      if (!isFinite(v) || v < 0 || v > 100) { toast("好感只能填 0~100", "bad"); return true; }
+      try {
+        const r = await call("free", { action: "affection", role_id: state.role, user_id: uid, value: v });
+        toast("已写入，生效值 " + fmtNum(r && r.effective), "ok");
+        state.relations = null;
+        await renderRelations(true);
+      } catch (e) { toast(e.message, "bad"); }
+      return true;
+    }
+    try {
+      await call("free", { action: "clear_events", role_id: state.role, user_id: uid });
+      toast("已清掉这个用户的事件记忆", "ok");
+      state.relations = null;
+      await renderRelations(true);
+    } catch (e) { toast(e.message, "bad"); }
+    return true;
+  }
+  if (act === "social") { const r = await freeWrite("social", {}); if (r) refresh(); return true; }
+  if (act === "outfit") {
+    const el = $("#outfitVal");
+    const r = await freeWrite("outfit", { value: el ? el.value.trim() : "" });
+    if (r) refresh();
+    return true;
+  }
+  if (act === "affection_batch") {
+    const el = $("#pairsText");
+    const text = el ? el.value.trim() : "";
+    if (!text) { toast("先写几行「用户ID,好感」", "bad"); return true; }
+    const pairs = {};
+    const bad = [];
+    text.split(/[\r\n]+/).forEach(function (line) {
+      const parts = line.split(/[,，\s]+/).filter(Boolean);
+      if (parts.length < 2) { bad.push(line); return; }
+      const v = Number(parts[1]);
+      if (!isFinite(v)) { bad.push(line); return; }
+      pairs[parts[0]] = v;
+    });
+    if (bad.length) { toast("这几行读不出来：" + bad.join(" / "), "bad"); return true; }
+    const r = await freeWrite("affection_batch", { pairs: pairs });
+    if (r) refresh();
+    return true;
+  }
+  if (act === "export") { await exportAll(); return true; }
+  if (act === "pick") {
+    const rid = btn.dataset.role || "";
+    if (!rid) return true;
+    state.role = rid;
+    store.set("role", rid);
+    const sel = $("#roleSel");
+    if (sel) sel.value = rid;
+    state.snap = null;
+    state.self = null;
+    state.goals = null;
+    state.memory = null;
+    state.relations = null;
+    toast("面板切到 " + rid, "ok");
+    await refresh();
+    return true;
+  }
+  if (act !== "self") return false;
+  const op = btn.dataset.op;
+  if (op === "fill") {
+    const idEl = $("#editId");
+    if (idEl) idEl.value = btn.dataset.id || "";
+    const txEl = $("#editText");
+    if (txEl) txEl.focus();
+    return true;
+  }
+  if (op === "edit_apply") {
+    const id = (($("#editId") || {}).value || "").trim();
+    const text = (($("#editText") || {}).value || "").trim();
+    if (!id || !text) { toast("ID 与新的说法都要填", "bad"); return true; }
+    await apiSelf({ op: "correct", entry_id: id, statement: text });
+    return true;
+  }
+  if (op === "orientation") { await apiSelf({ op: "orientation", value: btn.dataset.value }); return true; }
+  if (op === "grant") {
+    const uid = (($("#grantUser") || {}).value || "").trim();
+    const level = parseInt((($("#grantLevel") || {}).value || "1"), 10);
+    if (!uid) { toast("先填用户 ID", "bad"); return true; }
+    await apiSelf({ op: "grant", user_id: uid, level: level });
+    return true;
+  }
+  if (op === "revoke") { await apiSelf({ op: "revoke", user_id: btn.dataset.user || "" }); return true; }
+  if (op === "retire" || op === "promote" || op === "disputed") {
+    await apiSelf({ op: op, entry_id: btn.dataset.id || "" });
+    return true;
+  }
+  return true;
+}
+
+/* ---------------- 设置（分组折叠） ---------------- */
+let onlyCommon = false;
+let onlyDirty = false;
+
+function ctlHtml(item) {
+  const key = esc(item.key);
+  const type = String(item.type || "string");
+  const v = item.value;
+  if (type === "bool") {
+    return "<button class=\"switch\" data-kind=\"switch\" data-key=\"" + key + "\" data-type=\"bool\" aria-checked=\"" + (v ? "true" : "false") + "\" aria-label=\"" + esc(item.title) + "\"></button>";
+  }
+  if (type === "int" || type === "float") {
+    const step = type === "int" ? "1" : "0.1";
+    const val = typeof v === "number" ? v : Number(v);
+    return "<input type=\"number\" step=\"" + step + "\" data-key=\"" + key + "\" data-type=\"" + type + "\" value=\"" + (isFinite(val) ? val : "") + "\">";
+  }
+  // 选模型：原生配置页渲染的是 provider 下拉框（_special=select_provider），
+  // 面板必须一致——手打 provider id 打错不会报错，只会一直用默认模型。
+  if (item.special === "select_provider" || /_provider_name$/.test(item.key)) {
+    const list = state.providers || [];
+    const cur = v == null ? "" : String(v);
+    let html = "<select data-key=\"" + key + "\" data-type=\"string\">";
+    html += "<option value=\"\"" + (cur ? "" : " selected") + ">（用默认模型）</option>";
+    list.forEach(function (p) {
+      const pid = String(p.id || "");
+      html += "<option value=\"" + esc(pid) + "\"" + (pid === cur ? " selected" : "") + ">" + esc(p.label || pid) + "</option>";
+    });
+    const known = list.some(function (p) { return String(p.id || "") === cur; });
+    if (cur && !known) {
+      html += "<option value=\"" + esc(cur) + "\" selected>" + esc(cur) + "（配置里没有这个模型）</option>";
+    }
+    return html + "</select>";
+  }
+  if (type === "list" || type === "tuple") {
+    const text = Array.isArray(v) ? v.join(", ") : String(v == null ? "" : v);
+    return "<textarea rows=\"2\" data-key=\"" + key + "\" data-type=\"list\" placeholder=\"逗号或换行分隔\">" + esc(text) + "</textarea>";
+  }
+  if (type === "dict") {
+    return "<span class=\"muted\" data-key=\"" + key + "\" data-type=\"dict\">结构复杂，请在本插件的配置文件里改</span>";
+  }
+  const long = String(v == null ? "" : v).length > 40;
+  if (long) return "<textarea rows=\"2\" data-key=\"" + key + "\" data-type=\"string\">" + esc(v) + "</textarea>";
+  return "<input type=\"text\" data-key=\"" + key + "\" data-type=\"string\" value=\"" + esc(v) + "\">";
+}
+
+function resetBtn(item) {
+  if (!isDirty(item)) return "";
+  return "<button class=\"btn ghost\" data-act=\"set_reset\" data-key=\"" + esc(item.key) + "\" title=\"写回默认值\">恢复默认</button>";
+}
+
+// schema 里很多 description 的第一行就是标题本身，直接渲染会把标题念两遍。
+// 只去掉「与标题逐字相同的第一行」，剩下的说明照旧。
+function cleanDesc(text, title) {
+  const raw = String(text == null ? "" : text).trim();
+  if (!raw) return "";
+  const head = raw.split("\n")[0].trim();
+  if (title && head === String(title).trim()) return raw.slice(head.length).trim();
+  return raw;
+}
+
+function rowHtml(item) {
+  const hidden = !!item.invisible;
+  const cls = "row" + (hidden ? " is-hidden" : "") + (item.collapsed ? " advanced" : "");
+  const descText = cleanDesc(item.desc, item.title);
+  const desc = descText ? "<div class=\"desc\">" + esc(descText) + "</div>" : "";
+  const def = item.default !== undefined ? "<span class=\"hint\">默认 " + esc(String(item.default)) + "</span>" : "";
+  const open = "<div class=\"" + cls + "\" data-key=\"" + esc(item.key) + "\"" + (hidden ? " hidden" : "") + ">";
+  const label = "<div class=\"lbl\"><b>" + esc(item.title || item.key) + "</b><span class=\"mono\">" + esc(item.key) + "</span>" + def + desc + "</div>";
+  return open + label + "<div class=\"ctl\">" + ctlHtml(item) + resetBtn(item) + "</div></div>";
+}
+
+async function renderSettings(force) {
+  const page = $("[data-page=\"settings\"]");
+  if (!page) return;
+  if (!state.settings || force) {
+    page.innerHTML = "<div class=\"skel\"></div><div class=\"skel\"></div>";
+    try {
+      state.settings = await call("settings");
+    } catch (e) {
+      page.innerHTML = "<div class=\"empty\">" + esc(e.message) + "</div>";
+      return;
+    }
+  }
+  const data = state.settings || {};
+  const groups = data.groups || [];
+  const qtext = String(state.setQ || "").trim().toLowerCase();
+  const hit = function (it) {
+    if (onlyCommon && it.invisible) return false;
+    if (onlyDirty && !isDirty(it)) return false;
+    if (!qtext) return true;
+    const hay = [it.key, it.title, it.desc, it.hint, it.group].join(" ").toLowerCase();
+    return hay.indexOf(qtext) >= 0;
+  };
+  let shown = 0;
+  const head = [
+    "<div class=\"card\" style=\"display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap\">",
+    "<div><b>共 " + fmtNum(data.count) + " 项配置</b><div class=\"hint\">分组折叠，点开才看得到里面的开关；改动即时写回配置文件并生效。搜不到就清掉搜索词。</div></div>",
+    "<div style=\"display:flex;gap:8px;align-items:center;flex-wrap:wrap\">",
+    "<input id=\"setQ\" type=\"text\" placeholder=\"搜键名、标题或说明\" value=\"" + esc(state.setQ || "") + "\" style=\"width:230px\">",
+    "<button class=\"btn ghost\" data-toggle=\"dirty\">" + (onlyDirty ? "看全部项" : "只看已改") + "</button>",
+    "<button class=\"btn ghost\" data-toggle=\"hidden\">" + (onlyCommon ? "显示全部项" : "只看常用项") + "</button>",
+    "<button class=\"btn ghost\" data-toggle=\"reload\">重新读取</button></div>",
+    "</div>",
+  ].join("");
+  const body = groups.map(function (g) {
+    const items = (g.items || []).filter(hit);
+    if (!items.length) return "";
+    shown += items.length;
+    const rows = items.map(rowHtml).join("");
+    const preview = items.slice(0, 4).map(function (it) { return it.title || it.key; }).join("、") + (items.length > 4 ? " 等" : "");
+    return "<details class=\"group\"><summary><span class=\"gname\">" + esc(g.title) + "</span>"
+      + "<span class=\"gnote\">" + esc(preview) + "</span>"
+      + "<span class=\"count\">" + items.length + " 项</span></summary>"
+      + "<div class=\"rows\">" + (g.note ? "<div class=\"hint\">" + esc(g.note) + "</div>" : "")
+      + "<div class=\"gbar\"><span class=\"hint\">" + items.length + " 项 · 改动即时写回配置文件</span>"
+      + "<button class=\"btn ghost\" data-act=\"set_reset_group\" data-group=\"" + esc(g.id) + "\">整组恢复默认</button></div>"
+      + rows + "</div></details>";
+  }).join("");
+  // 紧凑卡片：把场内推进那 5 项从「自我与成人向」组里单独拎出来。
+  // 它们在设置页里属于一个四十多项的大组，折叠着要点开再往下找——
+  // 而这一组是「想不想用、怎么用」的直接开关，值钱程度和「间隔多少秒」不是一个量级。
+  const allItems = [];
+  groups.forEach(function (g) { (g.items || []).forEach(function (it) { allItems.push(it); }); });
+  const byKey = {};
+  allItems.forEach(function (it) { byKey[it.key] = it; });
+  const intimateItems = allItems.filter(function (it) { return String(it.key).indexOf("intimate_") === 0; });
+  const intimateCard = intimateItems.length ? [
+    "<div class=\"card\" style=\"margin-bottom:12px\">",
+    "<div style=\"display:flex;gap:10px;align-items:baseline;justify-content:space-between;flex-wrap:wrap\">",
+    "<b>场内推进</b><span class=\"hint\">场景内累积兴奋度、判定谁先到、消耗体力、按敏感偏好反应</span></div>",
+    "<div class=\"hint\" style=\"margin:4px 0 8px\">需要「亲密场景模拟（ccb）」同时开启才生效；只给定性档位，不暴露百分数。</div>",
+    "<div class=\"rows\">" + intimateItems.map(rowHtml).join("") + "</div></div>",
+  ].join("") : "";
+  // 认主开了但名单空：这一层唯一的输入就是名单，空着等于整项不工作，
+  // 而界面上它只是个「开着的开关」——不提示的话只能靠读文档才发现。
+  const masterEnabled = !!(byKey["master_enabled"] && byKey["master_enabled"].value);
+  const masterRaw = byKey["master_qq"] ? byKey["master_qq"].value : null;
+  const masterList = Array.isArray(masterRaw) ? masterRaw : (masterRaw ? String(masterRaw).split(/[,，、\s]+/).filter(Boolean) : []);
+  const masterNotice = (masterEnabled && !masterList.length) ? [
+    "<div class=\"card\" style=\"margin-bottom:12px;border-color:#c9a227\">",
+    "<b>认主已开启，但主人名单是空的</b>",
+    "<div class=\"hint\" style=\"margin-top:4px\">名单是这一层唯一的输入：空着时不会注入任何身份说明，等于整项没开。",
+    "在下面「自我与成人向」组里填 <span class=\"mono\">master_qq</span>（一行一个纯数字 ID），或直接在本卡片下方搜索框里搜 master_qq。</div></div>",
+  ].join("") : "";
+  page.innerHTML = head + intimateCard + masterNotice + (shown ? body : "<div class=\"empty\">没有匹配的配置项。清掉搜索词，或点「看全部项」。</div>");
+}
+
+function isDirty(it) {
+  const a = it.value, b = it.default;
+  if (a === undefined || a === null || b === undefined || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) return JSON.stringify(a || []) !== JSON.stringify(b || []);
+  if (typeof a === "boolean" || typeof b === "boolean") return !!a !== !!b;
+  if (typeof a === "number" || typeof b === "number") return Number(a) !== Number(b);
+  return String(a) !== String(b);
+}
+
+function settingValue(ctl) {
+  const type = ctl.dataset.type;
+  if (type === "bool") return ctl.getAttribute("aria-checked") === "true";
+  const raw = ctl.value;
+  if (type === "int") return Number(String(raw).trim());
+  if (type === "float") return Number(String(raw).trim());
+  if (type === "list") return String(raw).split(/[,，、\n]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+  return raw;
+}
+
+async function pushSetting(ctl) {
+  const key = ctl.dataset.key;
+  if (!key) return;
+  if (ctl.dataset.type === "dict") { toast("这一项结构复杂，请改配置文件", "bad"); return; }
+  const row = ctl.closest(".row");
+  const value = settingValue(ctl);
+  try {
+    const res = await call("settings/set", { key: key, value: value });
+    if (row) row.classList.remove("dirty");
+    const shown = res && res.effective !== undefined ? res.effective : value;
+    toast((res && res.message) || ("已保存 " + key), "ok");
+    if (state.settings) {
+      (state.settings.groups || []).forEach(function (g) {
+        (g.items || []).forEach(function (it) { if (it.key === key) it.value = shown; });
+      });
+    }
+    if (row) {
+      const def = $(".hint", row);
+      if (def) def.textContent = "已生效：" + String(shown);
+    }
+  } catch (e) {
+    if (row) row.classList.add("dirty");
+    toast(e.message, "bad");
+  }
+}
+
+$("#scroll").addEventListener("change", function (e) { const ctl = e.target.closest("[data-key][data-type]"); if (ctl) pushSetting(ctl); });
+async function resetSetting(body) {
+  try {
+    const res = await call("settings/reset", body);
+    const n = body.key ? 1 : (res && res.reset !== undefined ? res.reset : 0);
+    toast("已恢复默认 " + n + " 项", "ok");
+    if (res && res.failed && res.failed.length) toast(res.failed.length + " 项没写进去，看提示", "bad");
+    state.settings = null;
+    await renderSettings(true);
+  } catch (e) {
+    toast(e.message, "bad");
+  }
+}
+
+$("#scroll").addEventListener("click", async function (e) {
+  const rs = e.target.closest("button[data-act=set_reset]");
+  if (rs) { await resetSetting({ key: rs.dataset.key }); return; }
+  const rg = e.target.closest("button[data-act=set_reset_group]");
+  if (rg) { await resetSetting({ group: rg.dataset.group }); return; }
+  const sw = e.target.closest("button[data-kind=switch]");
+  if (sw) { const next = sw.getAttribute("aria-checked") !== "true"; sw.setAttribute("aria-checked", next ? "true" : "false"); pushSetting(sw); return; }
+  const tg = e.target.closest("button[data-toggle]");
+  if (tg) {
+    if (tg.dataset.toggle === "hidden") { onlyCommon = !onlyCommon; renderSettings(); }
+    if (tg.dataset.toggle === "dirty") { onlyDirty = !onlyDirty; renderSettings(); }
+    else { state.settings = null; renderSettings(true); }
+  }
+});
+/* ---------------- 诊断 ---------------- */
+function kvRow(k, v) {
+  const text = v === undefined || v === null || v === "" ? "—" : String(v);
+  return "<div class='kv'><span>" + esc(k) + "</span><span>" + esc(text) + "</span></div>";
+}
+
+function ulFeed(items) {
+  return "<ul class='feed'>" + items.map(function (x) { return "<li>" + esc(typeof x === "string" ? x : JSON.stringify(x)) + "</li>"; }).join("") + "</ul>";
+}
+
+function preBox(text) {
+  return "<pre class='report'>" + esc(text) + "</pre>";
+}
+
+function flagLine(f) {
+  const color = f.level === "bad" ? "#f85149" : f.level === "warn" ? "#d29922" : f.level === "ok" ? "#3fb950" : "#8b949e";
+  return "<div style='font-size:12px;line-height:1.7'><span style='display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:" + color + "'></span>" + esc(f.text) + "</div>";
+}
+
+async function renderDiag() {
+  const page = $("[data-page=diag]");
+  if (!page) return;
+  page.innerHTML = "<div class='skel'></div><div class='skel'></div>";
+  let data = null;
+  try {
+    data = await call("diagnostics" + q(state.role, state.user || ""));
+  } catch (e) {
+    page.innerHTML = "<div class='empty'>" + esc(e.message) + "</div>";
+    return;
+  }
+  const parts = [];
+  const banner = data.banner || [];
+  if (banner.length) parts.push(card("配置读取警告", ulFeed(banner)));
+
+  const ov = data.overview || {};
+  const svc = ov.services || {};
+  const svcLine = Object.keys(svc).map(function (k) {
+    return "<span class='tag'>" + esc(k) + (svc[k] ? " ✓" : " ✗") + "</span>";
+  }).join(" ");
+  const ovBody = [
+    kvRow("插件", (ov.plugin || "") + " " + (ov.plugin_version || "")),
+    kvRow("宿主 AstrBot", ov.host_version || "读不到"),
+    kvRow("数据目录", ov.data_dir || "—"),
+    kvRow("状态文件", ov.state_path || "—"),
+    kvRow("状态体积", sizeText(ov.state_bytes) + (ov.state_mtime ? " · 最后写 " + String(ov.state_mtime) : "")),
+    kvRow("落盘失败", "累计 " + (ov.flush_failures || 0) + " 次 · 连续 " + (ov.consecutive_failures || 0) + " 次"),
+    kvRow("最后一次错误", ov.last_write_error || "没有"),
+    kvRow("上次写盘", (ov.last_payload_bytes ? sizeText(ov.last_payload_bytes) : "—") + " · 序列化 " + (typeof ov.last_serialize_ms === "number" ? (Math.round(ov.last_serialize_ms * 10) / 10) + " ms" : "—") + " · 脏标记 " + (ov.dirty ? "有" : "无")),
+    kvRow("角色", (typeof ov.roles === "number" ? ov.roles : (ov.roles || []).length) + " 个"),
+    kvRow("时钟", (ov.clock_now || "—") + (ov.city ? " · " + ov.city : "")),
+    "<div style='margin-top:8px'><div style='font-size:12px;opacity:.7;margin-bottom:4px'>各服务</div>" + (svcLine || "<span class='hint'>读不到</span>") + "</div>",
+  ].join("");
+  parts.push(card("一、总览", ovBody));
+
+  const health = data.health || [];
+  const hBody = health.length ? health.map(function (h) {
+    const s = h.soma || {};
+    const sc = h.schedule || {};
+    const flags = (h.flags || []).map(flagLine).join("");
+    return "<div style='padding:9px 0;border-bottom:1px solid rgba(128,128,128,.18)'>"
+      + "<div style='display:flex;justify-content:space-between;align-items:baseline'><b>" + esc(h.char_name || h.role_id) + "</b><span class='mono' style='font-size:11px;opacity:.6'>" + esc(h.role_id) + (h.live ? "" : " · 未激活") + "</span></div>"
+      + "<div style='font-size:12px;opacity:.82;margin:3px 0 4px'>精力 " + Math.round(h.energy || 0) + " · 困意 " + Math.round(s.sleep_pressure || 0) + " · 睡眠债 " + Math.round(s.sleep_debt || 0) + " · 饥饿 " + Math.round(s.hunger || 0) + " · 不适 " + Math.round(s.discomfort || 0) + " · 日程 " + (sc.slots === undefined ? "—" : sc.slots) + " 段</div>"
+      + flags + "</div>";
+  }).join("") : "<div class='hint'>没有角色。</div>";
+  parts.push(card("二、角色健康矩阵", hBody, "红黄绿是按阈值判的，原因逐条写在角色下面"));
+
+  const inj = data.inject || {};
+  let blocks = inj.blocks || [];
+  if (!Array.isArray(blocks)) blocks = Object.keys(blocks).map(function (k) { return { key: k, label: k, text: blocks[k] }; });
+  const injBody = blocks.length ? blocks.map(function (b) {
+    const t = b.text === undefined || b.text === null || b.text === "" ? "" : String(b.text);
+    return "<div style='margin-bottom:12px'><div style='font-size:12px;font-weight:600;margin-bottom:4px'>" + esc(b.label || b.key) + "</div>" + (t ? preBox(t) : "<div class='hint'>这一轮没有这一段。</div>") + "</div>";
+  }).join("") : "<div class='hint'>没有可预览的注入内容。</div>";
+  parts.push(card("三、注入预览", injBody, inj.note || "取的是 status 任务的真实返回，实际对话还会多几段"));
+
+  const fl = data.flow || {};
+  const llm = fl.llm || {};
+  const sc = fl.schedule || {};
+  const sp = fl.suspended || {};
+  const audit = fl.audit || data.audit || [];
+  const flowHead = [
+    "<div style='font-size:12px;font-weight:600;margin:2px 0 4px'>LLM 调用</div>",
+    kvRow("今天已用", (llm.used_today === undefined ? "—" : llm.used_today) + (llm.budget === undefined ? "" : " / " + llm.budget)),
+    kvRow("上次交互", llm.last_interaction || "—"),
+    "<div style='font-size:12px;font-weight:600;margin:12px 0 4px'>日程决策</div>",
+    kvRow("当前段", sc.activity || "—"),
+    kvRow("来源", sc.source_text || sc.source || "—"),
+    kvRow("生成中", sc.generating ? "是" : "否"),
+    sp && sp.event ? kvRow("被打断", sp.event + " · 还能回去 " + (sp.ttl_left_minutes || 0) + " 分钟") : "",
+    "<div style='font-size:12px;font-weight:600;margin:12px 0 4px'>最近事件</div>",
+    (fl.events || []).length ? ulFeed((fl.events || []).slice(0, 8)) : "<div class='hint'>没有事件。</div>",
+    "<div style='font-size:12px;font-weight:600;margin:12px 0 4px'>面板写操作审计（" + audit.length + "）</div>",
+  ].join("");
+  const auditBody = audit.length ? "<ul class='feed'>" + audit.map(function (a) {
+    return "<li>" + esc(a.at || "") + " · " + esc(a.action || "") + (a.who ? " · " + esc(a.who) : "") + "<div class='mono' style='font-size:11px;opacity:.65'>" + esc(JSON.stringify(a.detail || {})) + "</div></li>";
+  }).join("") + "</ul>" : "<div class='hint'>还没有面板写操作。</div>";
+  parts.push(card("四、运行流水", flowHead + auditBody, "写操作落 panel_audit.jsonl，出问题能回溯是哪一次改的"));
+
+  const cf = data.config_check || {};
+  const shortList = function (arr) {
+    const list = arr || [];
+    return list.length ? list.slice(0, 14).join("、") + (list.length > 14 ? " 等 " + list.length + " 项" : "") : "没有";
+  };
+  const cfgBody = [
+    kvRow("schema 项", cf.schema_count === undefined ? "—" : cf.schema_count),
+    kvRow("代码字段", cf.field_count === undefined ? "—" : cf.field_count),
+    kvRow("已落盘键", cf.config_count === undefined ? "—" : cf.config_count),
+    kvRow("schema 有、代码没读", shortList(cf.schema_only)),
+    kvRow("代码有、schema 没有", shortList(cf.code_only)),
+    kvRow("配置里不认识的键", shortList(cf.unknown_keys)),
+  ].join("");
+  parts.push(card("五、配置体检", cfgBody, "这三项都是空的话，schema 和代码是齐的"));
+
+  const aus = data.audit_stats || {};
+  const ausFiles = (aus.files || []).map(function (x) {
+    return kvRow(x.name, sizeText(x.bytes) + (x.first || x.last ? " · " + (x.first || "?") + " → " + (x.last || "?") : ""));
+  }).join("");
+  parts.push(card("审计文件",
+    (ausFiles || "<div class='hint'>还没有审计文件：面板还没写过东西。</div>")
+    + kvRow("合计", sizeText(aus.total_bytes || 0))
+    + kvRow("轮转阈值", sizeText(aus.max_bytes || 0) + " × 保留 " + (aus.keep || 0) + " 份")
+    + kvRow("内存条数", aus.memory_entries === undefined ? "—" : aus.memory_entries),
+    "面板写操作落 panel_audit.jsonl，超阈值自动轮转成 .1/.2/.3，最老的删掉"));
+
+  const lk = data.link || {};
+  const peer = lk.peer || {};
+  const sig = lk.signals || {};
+  const ct = lk.contract || {};
+  const linkBody = [
+    "<div style='font-size:12px;opacity:.75;margin-bottom:6px'>下面每个值都是刚才现读的：读不到就写读不到，不填占位。</div>",
+    kvRow("对方插件", peer.installed ? (peer.name || "已装") + " " + (peer.version || "") : "没装"),
+    kvRow("对方目录", peer.path || "—"),
+    kvRow("信号文件", sig.path || "—"),
+    kvRow("信号状态", (sig.state || "—") + " · " + (sig.state_text || "")),
+    kvRow("信号新鲜度", (sig.age_seconds === undefined || sig.age_seconds === null) ? "—" : Math.round(sig.age_seconds) + " 秒前"),
+    kvRow("契约生成", ct.ok === undefined ? "—" : (ct.ok ? "成功 " + (ct.ms === undefined ? "" : ct.ms + " ms") : "失败")),
+    kvRow("契约内容", ct.keys === undefined ? "—" : ct.keys + " 个键 · body " + (ct.body_available ? "有" : "无")),
+    kvRow("契约开关", lk.contract_enabled ? "开" : "关"),
+    kvRow("最近主动文案", lk.last_proactive_text || "—"),
+    kvRow("被忽略", lk.ignored_streak === undefined ? "—" : lk.ignored_streak + " 次"),
+    kvRow("待办", (lk.open_items || []).length ? (lk.open_items || []).join("、") : "无"),
+  ].join("");
+  parts.push(card("六、联动插件对接", linkBody, "对方是 autonomous_social 那个插件，这里只读它的信号文件与契约，不改它"));
+
+    let st = null;
+  try { st = await call("state" + q(state.role, state.user || "")); } catch (e) { st = null; }
+  if (st) {
+    const pr = st.process_recent || (st.process ? [st.process] : []);
+    const prItems = (Array.isArray(pr) ? pr : []).slice(0, 8).map(function (p) {
+      const t = typeof p === "string" ? p : (p.text || p.summary || p.activity || JSON.stringify(p));
+      const at = (p && p.at) ? "<span class='mono' style='font-size:11px;opacity:.6'>" + esc(String(p.at)) + "</span> " : "";
+      const kind = (p && p.kind) ? "<span class='tag'>" + esc(String(p.kind)) + "</span> " : "";
+      return "<li>" + at + kind + esc(t) + "</li>";
+    }).join("");
+    parts.push(card("七、过程流水", prItems ? "<ul class='feed'>" + prItems + "</ul>" : "<div class='hint'>还没有记录：她至少说过一轮话才会留下过程。</div>", "最新一次 LLM 之前的准备过程，越往上越新"));
+
+    const att = st.attention || {};
+    const attBody = [
+      kvRow("算给谁", att.user_id || (state.user || "—")),
+      kvRow("注意力", att.value === undefined ? "—" : fmtNum(att.value)),
+      kvRow("热心度", att.care === undefined ? "—" : fmtNum(att.care)),
+      kvRow("兴趣", att.interest === undefined ? "—" : fmtNum(att.interest)),
+      kvRow("依据", att.reason || att.text || "—"),
+    ].join("");
+    parts.push(card("八、注意力", attBody, "这一段只读；没有数值就是这一轮还没算"));
+  }
+  parts.push(card("九、导出", "<div class='row'><div class='lbl'><b>全量 JSON</b><span class='hint'>状态 + 自我 + 目标 + 经历 + 决策 + 日程 + 设置，一次打包下载</span></div><div class='ctl'><button class='btn primary' data-act='export'>下载</button></div></div>", "导出的是一份真数据，可以直接备份或拿去分析"));
+
+  if (data.text) parts.push(card("完整诊断报告", preBox(data.text), "跟 /拟人 诊断 是同一份"));
+  page.innerHTML = "<div class='grid'>" + parts.join("") + "</div>";
+}
+
+/* 设置页搜索：输入后防抖重渲染，保留焦点与光标 */
+document.addEventListener("input", function (e) {
+  const t = e.target;
+  if (!t || t.id !== "setQ") return;
+  state.setQ = t.value;
+  const pos = t.selectionStart;
+  if (state.qTimer) clearTimeout(state.qTimer);
+  state.qTimer = setTimeout(function () {
+    renderSettings();
+    const again = $("#setQ");
+    if (again) {
+      again.focus();
+      try { again.setSelectionRange(pos, pos); } catch (err) { void err; }
+    }
+  }, 180);
+});
+
+$("#scroll").addEventListener("change", function (e) {
+  const sel = e.target;
+  if (!sel) return;
+  if (sel.id === "relSort") {
+    const rl = state.relQuery || (state.relQuery = { q: "", sort: "affection", offset: 0 });
+    rl.sort = sel.value;
+    rl.offset = 0;
+    state.relations = null;
+    renderRelations(true);
+    return;
+  }
+  if (sel.id === "memKind") {
+    const mq = state.memQuery || (state.memQuery = { q: "", offset: 0, kind: "" });
+    mq.kind = sel.value;
+    mq.offset = 0;
+    state.memory = null;
+    renderMemory(true);
+  }
+});
+$("#scroll").addEventListener("keydown", function (e) {
+  const t = e.target;
+  if (!t || e.key !== "Enter") return;
+  if (t.id === "relQ") { const b = $("button[data-act=rel_search]"); if (b) b.click(); }
+  else if (t.id === "memQ") { const b = $("button[data-act=mem_search]"); if (b) b.click(); }
+  else if (t.id === "goalQ") { const b = $("button[data-act=goal_search]"); if (b) b.click(); }
+});
+
+/* 收尾 */
+setTab("now");
+boot();
+})();
+/* GPU throt: drop intro layer when its 3s animation ends; pause animations when hidden */
+(function () {
+  var intro = document.getElementById("intro");
+  if (intro) {
+    var kill = function () { if (intro && intro.parentNode) { intro.parentNode.removeChild(intro); } intro = null; };
+    intro.addEventListener("animationend", function (e) { if (e.target === intro) { kill(); } });
+    setTimeout(kill, 4200);
+  }
+  var sync = function () { document.body.classList.toggle("hc-hidden", !!document.hidden); };
+  document.addEventListener("visibilitychange", sync);
+  sync();
+})();
+</script>
+<!--PART10-->
+</body>
+</html>

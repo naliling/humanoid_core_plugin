@@ -1834,6 +1834,283 @@
     },
     "collapsed": true
   },
+  "intimate_enabled": {
+    "description": "场内亲密推进（兴奋度/先后/体力）",
+    "hint": "开启后场景内会累积兴奋度、判定谁先到、消耗场内体力，并按敏感偏好作出反应。必须在「亲密场景模拟（ccb）」开启时才有意义：它读的是 ccb 的同意状态，ccb 没开就什么都不会发生。默认关闭。",
+    "type": "bool",
+    "default": false,
+    "condition": {
+      "ccb": true
+    },
+    "collapsed": true
+  },
+  "intimate_pace": {
+    "description": "场内节奏",
+    "hint": "slow 慢热 / normal 适中 / fast 偏快。选 instant 需同时打开下面的「允许一触即潮档」，否则按 normal 走。",
+    "type": "string",
+    "default": "normal",
+    "options": [
+      "slow",
+      "normal",
+      "fast",
+      "instant"
+    ],
+    "condition": {
+      "intimate_enabled": true
+    },
+    "collapsed": true
+  },
+  "intimate_pace_instant": {
+    "description": "允许一触即潮档",
+    "hint": "instant 档下任一真实触碰即可一轮到达，且免受场内体力封顶、可无限连潮。体验强度与其它三档不在同一量级，所以单独确认一次。",
+    "type": "bool",
+    "default": false,
+    "condition": {
+      "intimate_enabled": true
+    },
+    "collapsed": true
+  },
+  "intimate_traits_enabled": {
+    "description": "敏感偏好池",
+    "hint": "38 项预置偏好（16 触碰 / 10 语气 / 12 场景），按人自动抽定 2+2+2，未摸清时面板显示 ???。关掉则只有兴奋度与体力，没有软肋层。",
+    "type": "bool",
+    "default": true,
+    "condition": {
+      "intimate_enabled": true
+    },
+    "collapsed": true
+  },
+  "intimate_traits_spec": {
+    "description": "指定偏好（可留空）",
+    "hint": "格式「触碰:耳垂,锁骨；语气:撒娇；场景:浴室水汽」。填了就压过自动抽定；留空按人格自动抽。",
+    "type": "string",
+    "default": "",
+    "condition": {
+      "intimate_traits_enabled": true
+    },
+    "collapsed": true
+  },
+  "master_enabled": {
+    "description": "认主（识别谁是主人）",
+    "hint": "模型的上下文里看不到发送者 QQ，人设写「主人是 xxx」它也不知道眼前这个人是不是。开启后在每轮请求里注入身份说明：命中名单给主人的身份与记忆，不命中就明确告诉它「ta 不是你的主人」。名单为空时不会生效。",
+    "type": "bool",
+    "default": false,
+    "collapsed": true
+  },
+  "master_qq": {
+    "description": "主人 ID 名单",
+    "hint": "一行一个，只接受纯数字（QQ 号或平台用户 ID）。非数字会被丢弃：事件来源里有些 ID 是 hash，拿去比对永远对不上，留着只会让人以为名单填了却没用。",
+    "type": "list",
+    "default": [],
+    "condition": {
+      "master_enabled": true
+    },
+    "collapsed": true
+  },
+  "master_title": {
+    "description": "对主人的称呼",
+    "hint": "默认「主人」。改这里之后防冒充、被问判定都跟着这个称呼走，不用另外改关键词。",
+    "type": "string",
+    "default": "主人",
+    "condition": {
+      "master_enabled": true
+    },
+    "collapsed": true
+  },
+  "master_impersonation_guard": {
+    "description": "防冒充提示",
+    "hint": "提醒模型：除名单外的人自称主人都不算数，可以拆穿。",
+    "type": "bool",
+    "default": true,
+    "condition": {
+      "master_enabled": true
+    },
+    "collapsed": true
+  },
+  "master_deny_claim": {
+    "description": "群友自称主人时纠正",
+    "hint": "有人在群里说「我是你主人」时，注入一句纠正，避免它乱认或编造「主人不在群里」。",
+    "type": "bool",
+    "default": true,
+    "condition": {
+      "master_enabled": true
+    },
+    "collapsed": true
+  },
+  "master_answer_question": {
+    "description": "被问身份时如实回答",
+    "hint": "被问「我是谁」「你主人是谁」时按名单回答。关掉则不给这两类提示。",
+    "type": "bool",
+    "default": true,
+    "condition": {
+      "master_enabled": true
+    },
+    "collapsed": true
+  },
+  "master_memory_enable": {
+    "description": "主人记忆",
+    "hint": "把关于主人的事存进状态，每轮按关键词最多贴 1 条进上下文，不会整段塞 prompt。",
+    "type": "bool",
+    "default": true,
+    "condition": {
+      "master_enabled": true
+    },
+    "collapsed": true
+  },
+  "master_alias_enable": {
+    "description": "称呼轮换",
+    "hint": "开启后按认识天数在下面的称呼表里轮换；关掉就一直用上面的称呼。",
+    "type": "bool",
+    "default": false,
+    "condition": {
+      "master_enabled": true
+    },
+    "collapsed": true
+  },
+  "master_alias_pool": {
+    "description": "称呼轮换表",
+    "hint": "一行一个，例如：主人 / 头儿 / 名字。按认识天数取模轮换。",
+    "type": "list",
+    "default": [],
+    "condition": {
+      "master_alias_enable": true
+    },
+    "collapsed": true
+  },
+  "master_absence_enable": {
+    "description": "久别重逢",
+    "hint": "隔 N 天没说话，提示模型可以自然提一句「好久没见」，不夸张不质问。",
+    "type": "bool",
+    "default": true,
+    "condition": {
+      "master_enabled": true
+    },
+    "collapsed": true
+  },
+  "master_absence_days": {
+    "description": "久别判定天数",
+    "hint": "隔多少天算久别，默认 3。",
+    "type": "int",
+    "default": 3,
+    "minimum": 1,
+    "maximum": 365,
+    "condition": {
+      "master_absence_enable": true
+    },
+    "collapsed": true,
+    "invisible": true,
+    "slider": {
+      "min": 1,
+      "max": 365,
+      "step": 1
+    }
+  },
+  "master_anniversary_enable": {
+    "description": "认主纪念日",
+    "hint": "第 100 / 365 / 730 / 1000 天时提示一句。",
+    "type": "bool",
+    "default": true,
+    "condition": {
+      "master_enabled": true
+    },
+    "collapsed": true
+  },
+  "master_password_enable": {
+    "description": "暗号",
+    "hint": "主人说出暗号时切换成更私密的语气。默认关。",
+    "type": "bool",
+    "default": false,
+    "condition": {
+      "master_enabled": true
+    },
+    "collapsed": true
+  },
+  "master_password_word": {
+    "description": "暗号内容",
+    "hint": "主人说出这个词（或这句短语）时触发表下的提示。",
+    "type": "string",
+    "default": "",
+    "condition": {
+      "master_password_enable": true
+    },
+    "collapsed": true
+  },
+  "master_password_note": {
+    "description": "暗号提示文案",
+    "hint": "留空用内置文案：换一种更私密的语气，放松、少戒备，仍保持短句。",
+    "type": "string",
+    "default": "",
+    "condition": {
+      "master_password_enable": true
+    },
+    "collapsed": true
+  },
+  "master_defend_enable": {
+    "description": "护短",
+    "hint": "有人 @ 主人且语气不客气时，按概率提示模型护一句，带冷却。默认关。",
+    "type": "bool",
+    "default": false,
+    "condition": {
+      "master_enabled": true
+    },
+    "collapsed": true
+  },
+  "master_defend_probability": {
+    "description": "护短概率",
+    "hint": "0~1，默认 0.1。",
+    "type": "float",
+    "default": 0.1,
+    "minimum": 0.0,
+    "maximum": 1.0,
+    "slider": {
+      "min": 0.0,
+      "max": 1.0,
+      "step": 0.05
+    },
+    "condition": {
+      "master_defend_enable": true
+    },
+    "collapsed": true,
+    "invisible": true
+  },
+  "master_defend_cooldown_minutes": {
+    "description": "护短冷却（分钟）",
+    "hint": "两次护短之间至少隔多久，默认 30。",
+    "type": "int",
+    "default": 30,
+    "minimum": 0,
+    "maximum": 1440,
+    "condition": {
+      "master_defend_enable": true
+    },
+    "collapsed": true,
+    "invisible": true,
+    "slider": {
+      "min": 0,
+      "max": 1440,
+      "step": 1
+    }
+  },
+  "master_defend_note": {
+    "description": "护短文案",
+    "hint": "留空用内置文案：一句话护他一下，别吵架、别长篇、别骂人。",
+    "type": "string",
+    "default": "",
+    "condition": {
+      "master_defend_enable": true
+    },
+    "collapsed": true
+  },
+  "master_mention_in_group": {
+    "description": "群里 @ 主人",
+    "hint": "非主人在群里问「你主人是谁 / 我是谁」时，回复末尾自动 @ 主人。由插件拼接，不依赖模型输出，所以不会漏也不会被改写。私聊不生效。",
+    "type": "bool",
+    "default": true,
+    "condition": {
+      "master_enabled": true
+    },
+    "collapsed": true
+  },
   "ccb": {
     "type": "bool",
     "description": "亲密场景模拟（ccb）：拟人的亲密场景模拟：好感与亲近欲达标后，她会进入相应的情境并作出反应。默认关闭，开启前请确认使用场景合规。",
