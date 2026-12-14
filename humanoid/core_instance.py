@@ -1127,7 +1127,7 @@ class HumanoidCoreInstance:
                 if _ccb.detect_occurrence(text):
                     _us = self._scope.user_state(user_id)
                     # v3.0.0（审核 P2-22 / B 的实现）：纯聊天文本命中必须在真实场景
-                    # 内才入账。以前任何私聊一句「我们做爱了」就能 +1 并写档案，
+                    # 内才入账。以前任何私聊一句「我们亲密了」就能 +1 并写档案，
                     # 绕过 38/50 门槛、场景分与冷却；社交层又拿 ccb_done_count 判断
                     # 「是否发生过」。场景外直接返回 False，下面结算不会执行。
                     if _ccb.note_occurrence_in_scene(_us, now):
@@ -3736,7 +3736,7 @@ class HumanoidCoreInstance:
                 ).replace("care", "在意").replace("focus", "上心").replace("spare", "余量")))
 
         # 亲密：只在 ccb 开着、私聊、有 user_id 时算一次。算在这里而不是等
-        # 「有没有情绪档案」——用户的原话是「看不到性欲状态，完全不知道 bot
+        # 「有没有情绪档案」——用户的原话是「看不到亲近欲状态，完全不知道 bot
         # 有没有进入状态」，所以只要开关开着就该有一屏，档案没建也一样。
         intimate: list[str] = []
         if user_id and not is_group:
@@ -3793,7 +3793,7 @@ class HumanoidCoreInstance:
                                 str(recent[-1].get("event", ""))))
 
         # 亲密：只要 ccb 开着、是私聊、有 user_id 就露一段——不再等「有没有情绪档案」。
-        # 用户的原话是「看不到性欲状态，完全不知道 bot 有没有进入状态」：这一段就是
+        # 用户的原话是「看不到亲近欲状态，完全不知道 bot 有没有进入状态」：这一段就是
         # 把状态机内部那套数字摊开给他看，包含「被哪道闸挡着」。
         if intimate:
             out.append("")

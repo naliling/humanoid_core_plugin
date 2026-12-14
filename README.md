@@ -5,11 +5,11 @@
 <sub>插件 ID `astrbot_plugin_humanoid_core` · 作者 娜莉灵 · 需要 AstrBot **>4.27.5** · Python 3.10+</sub>
 <sub>网页面板需要 AstrBot **4.30+**；4.27.5~4.29 上插件照常跑，只是没有页面入口</sub>
 
-![version](https://img.shields.io/badge/version-v4.3.10-2563eb?style=flat-square)
+![version](https://img.shields.io/badge/version-v4.3.13-2563eb?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-QQ%20%7C%20AstrBot-2ea44f?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat-square)
 
-> **这是市场版。** 状态机、门槛、触发条件、群聊分级与安全判定与 Pro 版完全一致，差别只在表达层：亲密场景的描述按平台展示规范收敛。
+> **这是市场版。** 状态机、门槛、触发条件、群聊分级与安全判定与 Pro 版完全一致，差别只在注入文案的表述。
 > 两版共用一个数据目录，只装一个，随时互换不丢数据。
 > Pro 版仓库：[humanoid_core_pro](https://github.com/naliling/humanoid_core_pro)（插件 ID `astrbot_plugin_humanoid_pro`）
 
@@ -41,7 +41,7 @@
 | **自我认知** | 她眼里的自己（稳定 / 候选 / 有争议三类） | 面板「自我」 |
 | **穿搭** | 按天气、季节、场景换衣服 | 面板「此刻」 |
 | **多角色** | 一个 bot 带多个人格，各过各的日子，状态完全隔离 | 面板「角色」 |
-| **亲密场景** | 默认关闭；开启后是完整状态机（准入、同意、场合分级、余韵），描述按市场规范收敛 | `/亲密状态` |
+| **亲密场景** | 默认关闭；开启后是完整状态机（准入、同意、场合分级、余韵），文案采用简洁表述 | `/亲密状态` |
 | **长期记忆** | 不做记忆库，但与「我会牢牢记住你」这类插件自动接上 | — |
 
 <details>
@@ -66,7 +66,7 @@
 - 纯状态机，默认关闭。准入要过年龄与血缘硬闸（判不出来按不通过），再过她自己那侧的意愿与好感/精力/次数门槛。
 - 同意是显式的：无 → 候选 → 已提议 → 生效 → 继续待确认，共五态；她说「不要」进冷却，不计数。
 - 群里只到表面，场景本身只在私聊推进。
-- 本版把场景与余韵的描述收敛到平台可展示的尺度；状态机、门槛、触发条件与 Pro 版逐条一致。
+- 本版文案采用简洁、含蓄的表述；状态机、门槛、触发条件与 Pro 版逐条一致。
 
 </details>
 
@@ -364,7 +364,7 @@
 <details>
 <summary><b>市场版和 Pro 版有什么区别</b></summary>
 
-状态机、门槛、触发条件、群聊分级与安全判定完全一致，差别只在表达层：Pro 版把亲密场景与余韵写成完整描述，市场版按平台展示规范收敛。两版共用 `data/plugin_data/humanoid_core/state.json`，换版数据直接接上。
+状态机、门槛、触发条件、群聊分级与安全判定完全一致，差别只在注入文案的表述。两版共用 `data/plugin_data/humanoid_core/state.json`，换版数据直接接上。
 
 </details>
 

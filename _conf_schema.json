@@ -1836,7 +1836,7 @@
   },
   "intimate_enabled": {
     "description": "场内亲密推进（兴奋度/先后/体力）",
-    "hint": "开启后场景内会累积兴奋度、判定谁先到、消耗场内体力，并按敏感偏好作出反应。必须在「亲密场景模拟（ccb）」开启时才有意义：它读的是 ccb 的同意状态，ccb 没开就什么都不会发生。默认关闭。",
+    "hint": "开启后场景内会累积兴奋度、判定谁先到、消耗场内体力，并按亲密偏好作出反应。必须在「亲密场景模拟（ccb）」开启时才有意义：它读的是 ccb 的同意状态，ccb 没开就什么都不会发生。默认关闭。",
     "type": "bool",
     "default": false,
     "condition": {
@@ -1846,7 +1846,7 @@
   },
   "intimate_pace": {
     "description": "场内节奏",
-    "hint": "slow 慢热 / normal 适中 / fast 偏快。选 instant 需同时打开下面的「允许一触即潮档」，否则按 normal 走。",
+    "hint": "slow 慢热 / normal 适中 / fast 偏快。选 instant 需同时打开下面的「允许一触即达档」，否则按 normal 走。",
     "type": "string",
     "default": "normal",
     "options": [
@@ -1861,7 +1861,7 @@
     "collapsed": true
   },
   "intimate_pace_instant": {
-    "description": "允许一触即潮档",
+    "description": "允许一触即达档",
     "hint": "instant 档下任一真实触碰即可一轮到达，且免受场内体力封顶、可无限连潮。体验强度与其它三档不在同一量级，所以单独确认一次。",
     "type": "bool",
     "default": false,
@@ -1871,7 +1871,7 @@
     "collapsed": true
   },
   "intimate_traits_enabled": {
-    "description": "敏感偏好池",
+    "description": "亲密偏好池",
     "hint": "38 项预置偏好（16 触碰 / 10 语气 / 12 场景），按人自动抽定 2+2+2，未摸清时面板显示 ???。关掉则只有兴奋度与体力，没有软肋层。",
     "type": "bool",
     "default": true,

@@ -443,9 +443,9 @@ class HumanoidConfig:
     # 谁先到、还有多少力气、哪几处是软肋」。默认关：它必须 ccb 同时开着才有意义
     # （桥接层第一道闸就是 ccb 的同意状态），单独打开什么都不会发生。
     intimate_enabled: bool = False
-    # 场内节奏：slow 慢热 / normal 适中 / fast 偏快 / instant 一触即潮。
+    # 场内节奏：slow 慢热 / normal 适中 / fast 偏快 / instant 一触即达。
     intimate_pace: str = "normal"
-    # 敏感偏好池：38 项（16 触碰 / 10 语气 / 12 场景），按人自动抽定 2+2+2。
+    # 亲密偏好池：38 项（16 触碰 / 10 语气 / 12 场景），按人自动抽定 2+2+2。
     # 关掉 = 只有兴奋度与体力，没有软肋层。
     intimate_traits_enabled: bool = True
     # 人格级偏好指定（如「触碰:耳垂,锁骨；场景:浴室水汽」）。空 = 自动抽定。
