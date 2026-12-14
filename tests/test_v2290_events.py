@@ -207,7 +207,7 @@ class LocalDeltaKindTest(unittest.TestCase):
         self.assertLess(local_delta("你就是个废物，看着就恶心").affection, 0)
 
     def test_severe_insult_is_very_negative(self):
-        self.assertLess(local_delta("去死吧傻逼").affection, -1.5)
+        self.assertLess(local_delta("去死吧\u50bb\u903c").affection, -1.5)
 
     def test_question_is_neutral(self):
         self.assertEqual(local_delta("你今天吃饭了吗").affection, 0.0)

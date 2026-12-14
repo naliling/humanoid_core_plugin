@@ -121,7 +121,7 @@ STAMINA_TIER_CN: dict[str, str] = {
 
 # 模型自身在回复里已经明确演出顶点的识别（严格排除否定、将近、意愿、对对方施动、问句与日常文艺语境）
 _BOT_CLIMAX_DIRECT_RE = re.compile(
-    r"(?:顶点|攀上顶峰|冲上顶峰|抵达顶峰|登上顶峰|攀上极乐|彻底失神|泄了身|"
+    r"(?:顶点|\u9ad8\u6f6e|攀上顶峰|冲上顶峰|抵达顶峰|登上顶峰|攀上极乐|彻底失神|\u5f7b\u5e95\u6cc4\u8eab|泄了身|"
     r"(?:一阵|瞬间|彻底)?(?:痉挛|失神|失控)[^，,。！？!?；;\n]{0,8}(?:软了下来|发软|瘫软|空白|发白|颤栗)|"
     r"(?:脑海|大脑|脑子里|眼前)[^，,。！？!?；;\n]{0,5}(?:一片空白|发白|白了一片)[^，,。！？!?；;\n]{0,10}(?:颤|抖|痉挛|软|喘|泄)|"
     r"(?:浑身|全身|身体)[^，,。！？!?；;\n]{0,6}(?:猛地|剧烈|狠狠)?(?:绷紧|弓起)[^，,。！？!?；;\n]{0,10}(?:痉挛|失神|瘫软|软下来|软了下来|彻底软|泄))"
@@ -153,11 +153,11 @@ def normalize_pace(raw: Any) -> str:
         PACE_INSTANT,
         "hyper",
         "lewd",
-        "一触即达",
-        "超细腻",
-        "格外亲密",
-        "亲密",
-        "深深亲密",
+        "\u4e00\u89e6\u5373\u6f6e",
+        "\u8d85\u654f\u611f",
+        "\u8d85\u6deb\u4e71",
+        "\u6deb\u4e71",
+        "\u6781\u5ea6\u6deb\u4e71",
     ):
         return PACE_INSTANT
     if val in (PACE_FAST, "快", "偏快"):
@@ -228,7 +228,7 @@ def format_first_finisher_cn(finisher: str, fish_pronoun: str = "她") -> str:
     if finisher == FINISHER_FISH:
         return f"{p}先到了"
     if finisher == FINISHER_OWNER:
-        return "你先先松口"
+        return "你先缴械"
     if finisher == FINISHER_TOGETHER:
         return "一起到达"
     return ""

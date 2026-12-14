@@ -2,7 +2,7 @@
 
 本文件改编自 astrbot_plugin_master_aware v4.6.0（MIT License，Copyright (c) 2026 大肥鱼），
 已按 humanoid_core Pro 的分层架构重写：去掉了 AstrBot 的事件注册 / 命令 / 页面壳，
-只保留「判定 + 组装文本」两件事，状态与注入出口交给调用方（main.inject_context）。
+只保留「判定 + 组装文本」两件事，状态与注入的出口由调用方处理（main.inject_context）。
 原始许可见仓库根 LICENSE。
 
 ## 这解决什么问题

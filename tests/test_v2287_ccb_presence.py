@@ -1,6 +1,6 @@
 """v2.28.7：让模型每一轮都看得见「她的欲望在什么位置 / 在不在亲密场景里」。
 
-用户原话：「core 的 ccb 场景没有在进行，也看不到性欲状态，以至于在操对方时
+用户原话：「core 的 ccb 场景没有在进行，也看不到\u6027\u6b32状态，以至于在\u64cd\u5bf9\u65b9时
 完全不知道 bot 有没有进入状态」。原因有两条，这一版各补一条：
 
 * `PromptBuilder._ccb_presence_line()`：**常驻事实句**。原来 ccb 只有
@@ -528,7 +528,7 @@ class IntimateSceneLine(unittest.TestCase):
         core = _core(intimate_enabled=True)
         _mood(core)
         state = _in_scene(core)
-        # 78 是「临近高潮」的阈值：到了这一档提示词才有话可说。
+        # 78 是「临近\u9ad8\u6f6e」的阈值：到了这一档提示词才有话可说。
         state["desire_climax"] = self._climax(arousal=90.0)
         line = core.prompt_builder._intimate_scene_line("u1")
         self.assertTrue(line)

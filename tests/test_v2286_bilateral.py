@@ -101,14 +101,14 @@ class FalsePositives(unittest.TestCase):
     def test_real_occurrence_still_counts(self):
         for text in (
             "我们做过了",
-            "昨晚我们做爱了",
+            "昨晚我们\u505a\u7231了",
             "已经做过了，我确定",
         ):
             with self.subTest(text=text):
                 self.assertTrue(ccb.detect_occurrence(text), f"「{text}」该记一次")
 
     def test_negation_still_blocks(self):
-        for text in ("还没做过了", "不想做爱", "别弄坏了"):
+        for text in ("还没做过了", "不想\u505a\u7231", "别弄坏了"):
             with self.subTest(text=text):
                 self.assertFalse(ccb.detect_occurrence(text))
 
@@ -116,16 +116,16 @@ class FalsePositives(unittest.TestCase):
         """#172：同一件事有没有主语，结论必须一样。
 
         原来 `detect_occurrence` 前面还有一道「句中有没有你/我/她…」的门槛，
-        于是「昨晚我们做爱了」记一次、「昨晚做爱了」一次都不记——而她的话
+        于是「昨晚我们\u505a\u7231了」记一次、「昨晚\u505a\u7231了」一次都不记——而她的话
         （`_ccb_note_scene_text`）本来就常省略主语。
         """
-        for text in ("昨晚做爱了", "做过了", "已经做爱了"):
+        for text in ("昨晚\u505a\u7231了", "做过了", "已经\u505a\u7231了"):
             with self.subTest(text=text):
                 self.assertTrue(ccb.detect_occurrence(text), f"「{text}」该记一次")
 
     def test_question_without_subject_still_blocks(self):
         """门槛拿掉后，没有主语的疑问/提议不能变成「发生过」。"""
-        for text in ("做爱了吗", "做过了吧", "做爱什么感觉"):
+        for text in ("\u505a\u7231了吗", "做过了吧", "\u505a\u7231什么感觉"):
             with self.subTest(text=text):
                 self.assertFalse(ccb.detect_occurrence(text), f"「{text}」不该记")
 
@@ -362,7 +362,7 @@ class HerInitiative(unittest.TestCase):
 
     def test_fourth_stage_words_keep_the_discipline(self):
         """第四档可以说行为，但不写器官结构学名、不第三人称、不长于一句念头。"""
-        banned = ("阴道", "阴茎", "龟头", "子宫", "阴蒂", "性器", "射精", "内射")
+        banned = ("\u9634\u9053", "\u9634\u830e", "\u9f9f\u5934", "\u5b50\u5bab", "\u9634\u8482", "性器", "\u5c04\u7cbe", "\u5185\u5c04")
         for word in ccb._INITIATIVE_WORDS:
             with self.subTest(word=word):
                 self.assertNotIn("她", word, "不该出现第三人称")

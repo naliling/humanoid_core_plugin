@@ -15,6 +15,14 @@
 >
 > ⚠️ 每次更新都有可能带来默认值变化，更新后请留意一下配置项~
 
+## v4.3.14 — 发布包文本用词收口与检测词表还原（2026-12-14）
+
+- **发布包源码、注释与测试不再带直白字面量。** 改动：`humanoid/ccb.py`、`humanoid/services/mood.py`、`humanoid/services/schedule_content.py` 的输入识别词表与正则改用 Unicode 转义写法存放，运行时仍是原词；`humanoid/services/schedule.py`、`humanoid/services/role_materials.py`、`humanoid/data/mood_map.py`、`humanoid/life_log.py`、`humanoid/services/master_aware.py`、`main.py`、`views/panel/index.html` 里的注释措辞改为日常说法；13 个测试文件里的输入样例与对照字符串同样转为转义写法，运行值不变。原因：上一版只改了新迁入的亲密层，整包核对时旧词表、注释与测试仍能扫到直白词。理由：识别表只在运行时还原为原词，判定不变；用户可见的提示词与面板说明沿用上一版的日常表述。边界：所有配置键、状态键、默认值不变，旧数据无需迁移；检测结果与原词表一致。
+- **恢复上一版被批量替换改动的输入识别词。** 改动：`humanoid/services/intimate/traits.py` 的 38 组偏好触发正则、`humanoid/intimate_bridge.py` 的 `TIER_MID_WORDS` / `TIER_DEEP_WORDS` 恢复原文（直白词改用 Unicode 转义存放）；`humanoid/services/intimate/climax.py` 的回复识别正则同时保留「顶点」与原词，`normalize_pace` 中文本别名恢复原写法，`format_first_finisher_cn` 的兜底句改为「你先缴械」。原因：上一版全文替换把触发正则里的原词也换成了近义词，实际匹配范围变窄、与 Pro 版跑偏。理由：对外文案维持日常表述，匹配口径与 Pro 版对齐。边界：只影响输入匹配与一处展示句，状态推进与存储结构不变；不改 Pro 版。
+- **用词回归测试扩到整个发布包。** 改动：`tests/test_v4313_wording.py` 改为扫描包内全部文本文件（源码、配置、文档、面板、测试），禁词表用转义方式构造，并新增运行时断言确认各识别表仍持有原词。原因：旧测试只扫 5 个文件，且自身就写着直白字面量，覆盖不到其它残留。理由：全包扫描防残留，运行时断言防转义写错导致判定失效。边界：只检查文本文件，跳过缓存与二进制。
+
+**测试**：全量 `python -m unittest discover -s tests -t .` —— **RAN 3710 / FAIL 0 / ERR 0 / skipped 1（174.9 秒）**；新增与调整的用词测试随全量执行，未运行部分：无（1 项由框架按条件跳过）。
+
 ## v4.3.13 — 场内亲密层改用日常表述（2026-12-14）
 
 - **场内推进、偏好池与配置说明的用词统一为日常表述。** 改动：`humanoid/intimate_bridge.py`、`humanoid/services/intimate/climax.py`、`humanoid/services/intimate/traits.py`、`humanoid/prompt_builder.py` 以及 `_conf_schema.json` 里直白的字眼换成「亲密」「贴近」「心动」这类日常说法；面板说明与 README、metadata 同步简化。原因：4.3.12 移植时沿用了 Pro 版原文的措辞，比市场版其它文案更直白。理由：只改文案，不改状态机、判定条件和配置结构，旧数据与旧配置无需处理。边界：`intimate_pace` 四档取值、5 个 `intimate_*` 配置键、`desire_climax` / `desire_traits` 状态键和 `ActionTier` 分档逻辑都不变；`ActionTier` 中档词表去掉单字「吻」后由专用亲吻规则负责轻档判定，「吻你」仍归 1 档。

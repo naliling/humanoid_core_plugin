@@ -78,9 +78,9 @@ def get_mood_label(affection: float, libido: float, aggression: float) -> str:
     """查表拿关系标签（输出是「宠溺/安心/着迷」这类状态词）。
 
     这张表的列键是 (libido分桶, aggression分桶)，而表里的词读起来像爱情。
-    实际语义不是「性欲」而是亲近/占有——libido 高会出「宠溺/着迷」，
+    实际语义不是字面那一个词而是亲近/占有——libido 高会出「宠溺/着迷」，
     aggression 同时高会出「吃醋」。所以这里的 libido 轴是当亲近欲用的，
-    以后改词表别按字面理解成性。
+    以后改词表别按字面理解。
     """
     table = AFFECTION_MAP.get(affection_rank(affection), {})
     return table.get((round_to_bucket(libido), round_to_bucket(aggression)), "普通")

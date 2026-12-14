@@ -267,7 +267,7 @@ def accepted(items: Sequence[Mapping[str, Any]], persona_text: str) -> list[dict
     for item in items:
         if not isinstance(item, Mapping):
             continue
-        # 模型生成时不走日程那套词表：线上真写过「低头舔舐肩胛翅根」（v3.1.40）。
+        # 模型生成时不走日程那套词表：线上真写过过于亲昵的肢体句子（v3.1.40）。
         if content_issues(str(item.get("event") or "")):
             continue
         needs = item.get("needs") or ()

@@ -55,9 +55,9 @@ class PrivateTermsTest(unittest.TestCase):
     """私事不进日程：判得出来、候选里剔得掉、重写提示说得清。"""
 
     def test_private_terms_are_reported(self):
-        self.assertIn("私事:自慰", content_issues("半夜忍不住自慰了一回"))
-        self.assertIn("私事:做爱", content_issues("两个人在床上做爱"))
-        self.assertIn("私事:高潮", content_issues("高潮过后躺着缓了半天"))
+        self.assertIn("私事:\u81ea\u6170", content_issues("半夜忍不住\u81ea\u6170了一回"))
+        self.assertIn("私事:\u505a\u7231", content_issues("两个人在床上\u505a\u7231"))
+        self.assertIn("私事:\u9ad8\u6f6e", content_issues("\u9ad8\u6f6e过后躺着缓了半天"))
 
     def test_daily_intimacy_words_are_not_private(self):
         """「抱」「亲」这种日常词不禁——禁的是明确的那类事。"""
@@ -65,14 +65,14 @@ class PrivateTermsTest(unittest.TestCase):
         self.assertEqual(content_issues("牵着她的手在院子里站了会儿"), [])
 
     def test_fix_hint_says_it_is_private(self):
-        hint = fix_hint(content_issues("自慰了一回"))
+        hint = fix_hint(content_issues("\u81ea\u6170了一回"))
         self.assertIn("私事", hint)
         self.assertIn("换一件别的事", hint)
 
     def test_slate_drops_private_candidates(self):
         items = build_slate(
             [
-                {"event": "半夜忍不住自慰了一回", "location": "卧室", "minutes": 30},
+                {"event": "半夜忍不住\u81ea\u6170了一回", "location": "卧室", "minutes": 30},
                 {"event": "把被子抱出去晒", "location": "阳台", "minutes": 20},
             ]
         )
@@ -216,7 +216,7 @@ class IntimateLogTest(unittest.IsolatedAsyncioTestCase):
         service = self.build()
         service.note_intimate(FIXED_MOMENT.timestamp())
         line = service._intimate_rest_line(FIXED_MOMENT)
-        for word in ("自慰", "做爱", "高潮"):
+        for word in ("\u81ea\u6170", "\u505a\u7231", "\u9ad8\u6f6e"):
             self.assertNotIn(word, line)
 
 

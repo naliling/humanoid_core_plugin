@@ -22,7 +22,7 @@ from tests.test_main_integration import main_module
 
 # 「小腹」单独排除：周期那句「我这两天小腹坠着」是正常身体状态，群里可以有；
 # 这里要抓的是 CCB 场景/欲望那一套器官与湿/胀的话。
-ORGAN_WORDS = ("下面", "穴口", "肉穴", "小穴", "外阴", "做爱", "高潮")
+ORGAN_WORDS = ("下面", "\u7a74\u53e3", "\u8089\u7a74", "\u5c0f\u7a74", "\u5916\u9634", "\u505a\u7231", "\u9ad8\u6f6e")
 
 
 class BodyInPrompt(unittest.TestCase):

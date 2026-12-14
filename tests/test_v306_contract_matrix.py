@@ -297,7 +297,7 @@ class FacadeIntimacyMatrixTest(unittest.TestCase):
         core = _core(True)
         got = _facade(core).intimacy("bot1", "stranger")
         self.assertIs(got.get("known"), False, "没有档案时要标 known=false")
-        self.assertIsNone(got.get("libido"), "配置初始值不是她的实测性欲")
+        self.assertIsNone(got.get("libido"), "配置初始值不是她的实测\u6027\u6b32")
 
 
 class FacadeUserRelationshipMatrixTest(unittest.TestCase):

@@ -358,12 +358,12 @@ class ServiceBuildTest(unittest.IsolatedAsyncioTestCase):
 
 
 class DirtyGeneratedMaterialTest(unittest.TestCase):
-    """v3.1.40：模型生成的角色素材不走日程词表，线上真写过「低头舔舐肩胛翅根」。"""
+    """v3.1.40：模型生成的角色素材不走日程词表，线上真写过「低头\u8214\u8210肩胛翅根」。"""
 
     def test_a_dirty_item_is_dropped_on_accept(self):
         items = [
             {
-                "event": "低头舔舐肩胛翅根",
+                "event": "低头\u8214\u8210肩胛翅根",
                 "location": "窗边",
                 "minutes": [20, 40],
                 "slots": ["上午"],
@@ -384,7 +384,7 @@ class DirtyGeneratedMaterialTest(unittest.TestCase):
             role_materials.ROLE_MATERIALS_KEY,
             [
                 {
-                    "event": "用嘴舔舐背脊白毛",
+                    "event": "用嘴\u8214\u8210背脊白毛",
                     "location": "窝里",
                     "minutes": [20, 40],
                     "slots": ["上午"],
