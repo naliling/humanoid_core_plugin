@@ -11,7 +11,7 @@
 - README 与 metadata.yaml 的功能描述不写版本号（版本徽章、升级说明、更新节奏示例除外）；功能项不超过 20 字。只改与本次变更直接相关的文档段落。
 -->
 
-> 💬 各位朋友如果在使用中觉得哪方面有问题，欢迎直接在[仓库 Issues](https://github.com/naliling/humanoid_core_plugin/issues)提问反馈——有反馈才能有提升~
+> 💬 各位朋友如果在使用中觉得哪方面有问题，欢迎直接在[仓库 Issues](https://github.com/naliling/astrbot_plugin_humanoid_core/issues)提问反馈——有反馈才能有提升~
 >
 > ⚠️ 每次更新都有可能带来默认值变化，更新后请留意一下配置项~
 
@@ -125,7 +125,7 @@
 
 ## v4.3.3 — 市场版 README 标注 Pro 分区（2026-12-06）
 
-- **README 与 metadata 明确这是两半中的哪一半。** 改动：市场版 README 顶部加「版本分区」块，写明本仓库插件 ID `astrbot_plugin_humanoid_core`、Pro 版仓库 `humanoid_core_pro` 与插件 ID `astrbot_plugin_humanoid_pro`；metadata 的 desc 末段同步声明两版二选一安装、数据目录不同。原因：Pro 版分叉发布后，从市场或 GitHub 进来的用户容易装错版本或同时装两版。理由：只改文档与 metadata 描述，不动任何运行逻辑与配置。边界：README 的指令表与徽章不受影响；旧配置不需要迁移。
+- **README 与 metadata 明确这是两半中的哪一半。** 改动：市场版 README 顶部加「版本分区」块，写明本仓库插件 ID `astrbot_plugin_humanoid_core`、Pro 版仓库 `astrbot_plugin_humanoid_pro` 与插件 ID `astrbot_plugin_humanoid_pro`；metadata 的 desc 末段同步声明两版二选一安装、数据目录不同。原因：Pro 版分叉发布后，从市场或 GitHub 进来的用户容易装错版本或同时装两版。理由：只改文档与 metadata 描述，不动任何运行逻辑与配置。边界：README 的指令表与徽章不受影响；旧配置不需要迁移。
 
 ### 测试
 
@@ -139,7 +139,7 @@
 - 亲密场景、余韵与亲密念头的注入文案全部改为只写感受（发热、心跳、发软、走神、说不出整句），不再写具体部位、体液、行为与对方动作；固定文案里的「那里 / 下面 / 里面 / 入口」这组代称也一并撤掉。原因：插件市场审核要求插件自身不得向模型上下文注入直接的亲密表达描述，而这几句是插件写死、会原样进上下文的；理由：状态机、档位、强度、场景阶段与门槛全部保留，只是插件不再替模型把细节写出来——细节仍可由模型按人设和上下文自行组织；边界：触发条件、私聊与群聊分级、安全判定、明确拒绝、精力门槛、冷却与封顶一条没改；识别用词表仍保留原词，只用于判断，不进提示词、不输出。
 - 面板与注入里的姿势名从「后入 / 前入 / 坐姿 / 躺姿」改为「背后 / 面对面 / 坐着 / 躺着」，方向词从「前面 / 后面」保留不变。
 - 群聊档位的表面说法同步收敛，仍只到「走神 / 坐不住 / 心里软」这一层，不出现部位与湿度。
-- 新增版本分区说明：本仓库是市场版；保留原体感的完整版另发在 [humanoid_core_pro](https://github.com/naliling/humanoid_core_pro)，插件 ID 为 `astrbot_plugin_humanoid_pro`，两边数据目录不同，建议只启用一个。
+- 新增版本分区说明：本仓库是市场版；保留原体感的完整版另发在 [astrbot_plugin_humanoid_pro](https://github.com/naliling/astrbot_plugin_humanoid_pro)，插件 ID 为 `astrbot_plugin_humanoid_pro`，两边数据目录不同，建议只启用一个。
 - 配置项没有增减，旧配置不需要迁移。
 
 **测试**
