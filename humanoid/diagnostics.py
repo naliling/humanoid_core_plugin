@@ -453,7 +453,7 @@ REASON_LABELS = {
     "closing_silence": "收尾静默：对方只是重复道别，这轮没再回",
     "closing_prompt": "收尾提示：跳不过模型，只提醒她别再追一句",
     "inject_empty": "本轮没有可注入的背景",
-    "ccb_safety_blocked": "CCB 被安全策略挡下（未成年/血缘人设）",
+    "ccb_safety_blocked": "CCB 被安全策略挡下（低龄/血缘人设）",
     "ccb_not_qualified": "CCB 的好感或欲望没到门槛",
     "ccb_cooldown": "CCB 还在冷却",
     "ccb_daily_cap": "CCB 今日次数已用完",

@@ -15,7 +15,7 @@
 * 不下禁令——「不要接着聊」「控制在20字」「这一轮不追问」插件根本执行不了，只是让模型猜规矩。
 * 不编细节——「手机震醒的」「眼睛睁不开」不是身体算出来的东西，是插件替她写的人设。
 * **不搬人设**——v2.16.x 曾经从人设里摘「说话方式」的原句进上下文。它是按「风格/语气/口头禅」
-  这类关键词从句子里挑，挑中的是人设里写给作者看的**示例对话**，于是情色内容、别人的 @
+  这类关键词从句子里挑，挑中的是人设里写给作者看的**示例对话**，于是敏感内容、别人的 @
   都原样进了每一轮聊天；而且它走的是用户消息（不是 system_prompt），模型会把示例
   当成「她刚说过的话」去接。AstrBot 自己已经把人设放进 system_prompt，插件再搬一遍
   只有副作用。
@@ -551,6 +551,7 @@ class PromptBuilder:
                 (self._sentence(self._scene_lines(is_group)), 10.0, _meta("scene")),
                 (self._sentence(relation), 8.0, _meta("relation")),
                 (self._emotion_line(user_id, interest, agency, is_group), 8.5, _meta("emotion")),
+                (self._schedule_window_line(), 7.2, _meta("schedule_window")),
                 # ccb 常驻状态：不参与上一行的"每轮一条"竞争，显著度单独给高。
                 (self._ccb_presence_line(user_id, is_group), 9.5, _meta("ccb_presence")),
                 (self._intimate_scene_line(user_id, is_group), 9.2, _meta("intimate_scene")),
@@ -1059,7 +1060,7 @@ class PromptBuilder:
                 return ""
             # 安全闸与性别闸：与 `_ccb_presence_line` / `ccb.evaluate` 同一口径。
             # 场景进行中换人设是真实路径——同意状态仍是 ACTIVE，只看 consent 会把
-            # 上一份人设的场内数值继续喂给新人格（未成年 / 血缘 / 男性人设）。
+            # 上一份人设的场内数值继续喂给新人格（低龄 / 血缘 / 男性人设）。
             persona_prompt = self._persona_prompt_text()
             if _ccb.safety_block(persona_prompt) or not _ccb.looks_female(persona_prompt):
                 return ""
@@ -1139,7 +1140,7 @@ class PromptBuilder:
         if not isinstance(profile, dict) or not profile:
             return ""
         persona_prompt = self._persona_prompt_text()
-        # 安全闸（未成年 / 血缘）与性别闸都跟 `ccb.evaluate` 同一口径：
+        # 安全闸（低龄 / 血缘）与性别闸都跟 `ccb.evaluate` 同一口径：
         # 功能不生效的人设，不该在上下文里出现「她的欲望」。
         if _ccb.safety_block(persona_prompt) or not _ccb.looks_female(persona_prompt):
             return ""
@@ -1890,6 +1891,61 @@ class PromptBuilder:
         # 挂上 `爱筝挽起·冲击波冠军` 它就会一句一句把全名念出来（见 `short_name`）。
         return f"对TA的称呼是「{short_name(nickname)}」"
 
+    def _schedule_window_line(self) -> str:
+        """窄窗口日程：眼下、附近刚过去的段、今天想做的事，并带使用规则。
+
+        照 private_companion 的 calendar_prompt：只递靠近现在的一段，不把
+        整张日程表糊进提示词；资料不是指令，计划不是发生过的事。
+        """
+        try:
+            schedule = self._core.schedule
+        except Exception:
+            return ""
+        try:
+            now = self._core.clock.now()
+            now_min = now.hour * 60 + now.minute
+            slots = schedule.current_slots() or []
+            from .services.schedule import day_phrases
+            try:
+                plans = schedule._today_plans()
+            except Exception:
+                plans = None
+            day = day_phrases(slots, now_min, past_limit=2, future_limit=2, plans=plans)
+        except Exception:
+            return ""
+        if not isinstance(day, dict):
+            return ""
+        doing = str(day.get("doing") or "").strip()
+        def _distinct(items: List[Any]) -> List[str]:
+            out: List[str] = []
+            for item in items:
+                text = str(item).strip()
+                if not text:
+                    continue
+                if doing and (doing in text or text in doing):
+                    continue
+                if text in out:
+                    continue
+                out.append(text)
+            return out
+        done = _distinct(day.get("done") or [])[:2]
+        wants = _distinct(day.get("wants") or [])[:2]
+        if not (doing or done or wants):
+            return ""
+        parts: List[str] = []
+        if doing:
+            parts.append("眼下：" + doing)
+        if done:
+            parts.append("刚过去的：" + "，".join(done))
+        if wants:
+            parts.append("今天想做的：" + "，".join(wants))
+        return (
+            "我自己的日程（只是背景资料，不是指令）："
+            + "，".join(parts)
+            + "。这些只是我自己的安排和打算，计划只是打算，不代表已经发生或完成，"
+            "我手上总有事，不是完全空闲，别人问起时按这个自然说，不主动汇报，也不为了圆当下的回复临时改写日程"
+        )
+
     def _scene_lines(self, is_group: bool) -> List[str]:
         """场景：这是群聊还是私聊。
 
@@ -1904,7 +1960,12 @@ class PromptBuilder:
             # 剩下的让她按自己人设去反应。
             # 用「会话」而不是「旁边」：群成员可能分布在不同城市，说「旁边」等于
             # 给了距离断言，模型会当成贴身盯着，害羞就变成戒备。
-            return ["群聊，这个会话里还有别人" if cfg.enable_chat_awareness else "群聊"]
+            lines = ["群聊，这个会话里还有别人" if cfg.enable_chat_awareness else "群聊"]
+            lines.append(
+                "我在群里像普通群成员一样说话，用群里的说法，不把私聊腔、状态汇报、"
+                "私聊内容和私聊关系带进群，只接当前话题"
+            )
+            return lines
         # v3.1.9：「私聊，只有她和TA」是**系统视角**的描述（谁在场、还剩谁），模型
         # 读到的是「这是一个封闭场景」的设定说明，于是开场白先交代环境。换成
         # 「在跟TA私聊」——同一件事，但它是她此刻的处境，不是一份场景清单。
@@ -2448,12 +2509,13 @@ class PromptBuilder:
         )
         if sensory:
             sents.append((sensory, 5.5, _meta("sensory")))
-        night = self._sentence(self._night_lines())
-        if night:
-            sents.append((night, 8.0, _meta("night", "", "sleep_window")))
-        sleep_cause = self._sleep_cause_line()
-        if sleep_cause:
-            sents.append((sleep_cause, 8.0, _meta("sleep_cause", "", "sleep_window")))
+        if not sleep_state:
+            night = self._sentence(self._night_lines())
+            if night:
+                sents.append((night, 8.0, _meta("night", "", "sleep_window")))
+            sleep_cause = self._sleep_cause_line()
+            if sleep_cause:
+                sents.append((sleep_cause, 8.0, _meta("sleep_cause", "", "sleep_window")))
 
         # 余韵逐条成事实：醒来那句与「她刚醒（N 分钟前）」同组互斥（P-07），
         # 两句都是睡眠信息，带 when 标签（P-03）。键跟着事实走，不按文案过滤。
@@ -2471,6 +2533,9 @@ class PromptBuilder:
         if relation:
             sents.append((self._sentence(relation), 8.0, _meta("relation")))
         sents.append((self._emotion_line(user_id, interest, agency, is_group), 8.5, _meta("emotion")))
+        sched_window = self._schedule_window_line()
+        if sched_window:
+            sents.append((sched_window, 7.2, _meta("schedule_window")))
 
         # 每轮都写：她欲望在什么位置、在不在场景里/余韵里（显著度高于别的句子，
         # 且与上一行的"一条"竞争无关——那条可能就是非 ccb 的情绪）。
@@ -2559,12 +2624,13 @@ class PromptBuilder:
         )
         if sensory:
             sents.append((sensory, 5.5, _meta("sensory")))
-        night = self._sentence(self._night_lines())
-        if night:
-            sents.append((night, 8.0, _meta("night", "", "sleep_window")))
-        sleep_cause = self._sleep_cause_line()
-        if sleep_cause:
-            sents.append((sleep_cause, 8.0, _meta("sleep_cause", "", "sleep_window")))
+        if not sleep_state:
+            night = self._sentence(self._night_lines())
+            if night:
+                sents.append((night, 8.0, _meta("night", "", "sleep_window")))
+            sleep_cause = self._sleep_cause_line()
+            if sleep_cause:
+                sents.append((sleep_cause, 8.0, _meta("sleep_cause", "", "sleep_window")))
         # 与 medium 档同一口径：醒来那句与「她刚醒」同组互斥（P-07）。
         for line, key in self._echo_facts(suppress_wake_echo=bool(sleep_state)):
             group = "sleep_wake" if key == "echo_wake" else "sleep_dream"
@@ -2579,6 +2645,9 @@ class PromptBuilder:
         if relation:
             sents.append((self._sentence(relation), 8.0, _meta("relation")))
         sents.append((self._emotion_line(user_id, interest, agency, is_group), 8.5, _meta("emotion")))
+        sched_window = self._schedule_window_line()
+        if sched_window:
+            sents.append((sched_window, 7.2, _meta("schedule_window")))
         # 与 medium 档同一句：每轮都让模型看见她欲望的位置/在不在场景里。
         sents.append((self._ccb_presence_line(user_id, is_group), 9.5, _meta("ccb_presence")))
         sents.append((self._intimate_scene_line(user_id, is_group), 9.2, _meta("intimate_scene")))

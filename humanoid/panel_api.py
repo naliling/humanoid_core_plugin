@@ -432,6 +432,8 @@ class PanelApi:
             ("h_memory", "memory", ["GET"]),
             ("h_day", "day", ["GET"]),
             ("h_relations", "relations", ["GET"]),
+            ("h_relationship", "relationship", ["GET"]),
+            ("h_relationship_set", "relationship/set", ["POST"]),
             ("h_export", "export", ["GET"]),
         ]
 

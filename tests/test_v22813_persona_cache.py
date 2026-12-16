@@ -18,7 +18,7 @@ from humanoid.core_instance import HumanoidCoreInstance
 from humanoid.state import StateStore
 from tests.fakes import FrozenClock, RecordingLogger
 
-MINOR = "你是小满，14岁，初中生。"
+MINOR = "你是小满，14岁。"
 ADULT = "你是小满，24岁，心理咨询师。"
 
 
@@ -66,7 +66,7 @@ class PersonaCache(unittest.TestCase):
         self.assertEqual(core.ccb_persona_text(), MINOR)
         self.assertEqual(core.ccb_persona_text(), MINOR, "取不到时应沿用上次那份")
         self.assertEqual(core.ccb_persona_text(), MINOR)
-        self.assertTrue(core.ccb_safety(), "未成年必须仍然被拦下")
+        self.assertTrue(core.ccb_safety(), "年龄不足必须仍然被拦下")
 
     def test_never_loaded_persona_warns_once_and_allows(self):
         logger = RecordingLogger()

@@ -62,6 +62,7 @@ def cfg(**overrides) -> HumanoidConfig:
         {
             "timezone_city": "北京",
             "schedule_change_chance": 0,
+            "schedule_free_planning": False,
             "schedule_provider_name": "p",
             **overrides,
         }

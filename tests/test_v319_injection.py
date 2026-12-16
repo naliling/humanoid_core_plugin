@@ -194,10 +194,12 @@ class BodyTextTest(unittest.TestCase):
         self.assertIn("这会儿手上是空的", body)
         self.assertNotIn("手上还有件事没放下", body)
 
-    def test_hands_are_busy_without_naming_the_schedule(self):
+    def test_hands_are_busy_and_window_names_schedule(self):
         body, note = _schedule_bodies()
         self.assertIn("手上还有件事没放下，不是急事", body)
-        self.assertNotIn("整理个案笔记", body)
+        self.assertIn("我自己的日程（只是背景资料，不是指令）", body)
+        self.assertIn("眼下：整理个案笔记", body)
+        self.assertEqual(body.count("整理个案笔记"), 1)
         self.assertNotIn("整理个案笔记", note)
 
 

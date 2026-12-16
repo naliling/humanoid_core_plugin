@@ -1274,6 +1274,7 @@ def segment_prompt(
     进去，让她自己判断是接着做还是换一件事；生成或不生成本身由调用方按身体与
     概率决定，这里只负责把「要决定」的那一次问对。
     """
+    free = bool(getattr(cfg, "schedule_free_planning", False))
     prev_event = str((prev or {}).get("event") or "").strip()
     if prev_event:
         prev_line = (
@@ -1482,14 +1483,25 @@ def segment_prompt(
     rule_no += 1
     extra_rules += (
         f"{rule_no}. 勤快不是默认值：人设没写她勤快/自律，就别把一天排满工作、学习、家务；\n"
-        "   懒散、拖延、躺一天、临时改主意都是正常的一天。\n"
+        + (
+            "   但「不勤快」不等于「没事干」：这一段优先排一件她自己的具体事——想做的、要做的、答应过的都算；\n"
+            "   休息可以穿插，但不能成天只剩睡觉、赖床、发呆、窝着；\n"
+            "   除非人设明确懒散或身体真的撑不住，别拿「没别的事」来填时间。\n"
+            if free else
+            "   懒散、拖延、躺一天、临时改主意都是正常的一天。\n"
+        )
     )
     if prev_sleep:
         rule_no += 1
         extra_rules += (
             f"{rule_no}. 她刚醒，上一段是睡眠：不必马上起。\n"
-            "   没急事、睡得不够、或人设不勤快，可以先赖床、回笼觉、"
-            "在被窝里多赖一会儿——这也是她的一天。\n"
+            + (
+                "   可以先慢慢清醒、赖床几分钟，但接下来这一段要排一件她真要做的事；\n"
+                "   别把回笼觉、被窝里多赖一会儿当成默认，除非人设就是这种人或身体确实不舒服。\n"
+                if free else
+                "   没急事、睡得不够、或人设不勤快，可以先赖床、回笼觉、"
+                "在被窝里多赖一会儿——这也是她的一天。\n"
+            )
         )
     if pressure_crossed:
         rule_no += 1
@@ -1506,8 +1518,12 @@ def segment_prompt(
         extra_rules += (
             f"{rule_no}. 今天她已经睡过 {int(day_sleep_minutes)} 分钟，困意也没越线："
             "这一段别再排睡。\n"
-            "   睡觉是「实在没别的事可做」时的默认值，不是中午的固定一站——"
-            "不困就做点别的（上面那些素材里挑一件，或者她自己想做的事）。\n"
+            + (
+                "   不困就把这一段排成她真要做的一件具体事，别用睡觉、发呆、窝着、歇着来填。\n"
+                if free else
+                "   睡觉是「实在没别的事可做」时的默认值，不是中午的固定一站——"
+                "不困就做点别的（上面那些素材里挑一件，或者她自己想做的事）。\n"
+            )
         )
 
     # 整体心境（v3.1.18）：一句状态加一句依据。它和身体读数一样是输入，
@@ -1539,7 +1555,8 @@ def segment_prompt(
         # 认出来的作息与劲头，两段不会隔着别的规则各说各的。
         + persona_traits_block(persona)
         + f"\n现在是 {now_text}（星期{weekday}）。请决定她【从现在开始的这一段】在做什么——"
-        "只这一段：之后的事到了时候会再决定，现在不要排。\n\n"
+        "只这一段：之后的事到了时候会再决定，现在不要排。\n" +
+        ("这一段写清楚她具体在做什么；睡觉只在夜里、困到不行或人设确实需要时排。\n\n" if free else "\n")
         + prev_line
         + "\n"
         + body_reference_block(body, now_text)
@@ -1596,7 +1613,11 @@ def segment_prompt(
         "   这种段不用长，半小时到一小时都正常，做完再回去继续原来那件事也行。\n"
         "6. 别把一天排成流程模板（起床→上班→午休→下班→晚饭→睡觉那一条龙），"
         "每天也不该长得差不多。**午睡/小憩不是每天必须有的一站**："
-        "没到那个困劲就别排睡，改成歇会儿、发发呆、听两首歌也行。\n"
+        + (
+            "没到那个困劲就别排睡，改成她真想做的具体事或正经休息一会儿，别拿发呆、窝着当默认。\n"
+            if free else
+            "没到那个困劲就别排睡，改成歇会儿、发发呆、听两首歌也行。\n"
+        ) +
         # ongoing：让她能有一件**跨天**的事。没有它，她的每一天都是互不相关的——
         # 今天改方案、明天改方案，两边没有「还没弄完」这层，每段都像新任务。
         "7. 一天里可以有一两段是**她自己想做的**——不是工作、不是必须，是她自己挑的"
@@ -1861,6 +1882,56 @@ def _content_codes(issues: Sequence[str]) -> list[str]:
     ]
 
 
+
+def free_structure_issues(
+    slot: Mapping[str, Any],
+    now_minute: int,
+    history: Sequence[Mapping[str, Any]],
+    prev: Mapping[str, Any] | None,
+    cfg: Any,
+) -> list[str]:
+    """自由日程的结构检查：只看时间与排布，不判编造、不降级文字。
+
+    PC 的日历规划只查「排得太少、空档太长、重复」，这里按滚动分段的形状
+    落成同一类检查：时间非法、段太碎、白天一觉太长、和上一段之间空了一截、
+    同一件事今天反复出现。命中后带反馈重写一次，重写仍不通过也接受模型
+    排的生活，不换成中性词。
+    """
+    issues: list[str] = []
+    lo = parse_time(slot.get("start"))
+    hi = parse_time(slot.get("end"))
+    if lo is None or hi is None or hi <= lo or lo < 0 or hi > DAY_MINUTES:
+        issues.append("structure_time")
+        return issues
+    minutes = hi - lo
+    if minutes < 15:
+        issues.append("structure_short")
+    if prev:
+        pe = parse_time(prev.get("end"))
+        if pe is not None and lo - pe > 60:
+            issues.append("structure_gap")
+    if now_minute > hi:
+        issues.append("structure_time")
+    if slot_sleeps(slot):
+        window = night_window_minutes(cfg)
+        in_night = bool(window) and (
+            _in_window(lo, window[0], window[1])
+            or _in_window(max(0, hi - 1), window[0], window[1])
+        )
+        if minutes > 240 and not in_night:
+            issues.append("structure_sleep")
+    event = str(slot.get("event") or "").strip()
+    if event and not slot.get("sleep") and event not in ("自由活动",):
+        seen = 0
+        for row in history or []:
+            if not isinstance(row, Mapping):
+                continue
+            if str(row.get("event") or "").strip() == event:
+                seen += 1
+        if seen >= 2:
+            issues.append("structure_repeat")
+    return issues
+
 def _quality_fix_block(issues: list[str], invented: list[str], reason: str = "") -> str:
     """重写时追加的那一段：只说哪里不对，不重写整份规则（规则已经在上面的 prompt 里）。
 
@@ -1890,6 +1961,16 @@ def _quality_fix_block(issues: list[str], invented: list[str], reason: str = "")
             "- 白天这一觉太长了。她并不困的时候，小睡最多一两个小时；"
             "醒着做点什么，真的累了再歇。"
         )
+    if "structure_time" in issues:
+        lines.append("- 这一段的起止时间不合法或已经过去，重新给一段罩住此刻、结束不晚于 24:00 的时间。")
+    if "structure_short" in issues:
+        lines.append("- 这一段短于 15 分钟，太碎了；把这件事排成一个完整一点的时段（至少 15 分钟）。")
+    if "structure_gap" in issues:
+        lines.append("- 这一段的开始和上一段结束之间空了一大截；时间和上一段接上，中间不要留空档。")
+    if "structure_sleep" in issues:
+        lines.append("- 白天这一觉排得太长（超过 4 小时）；睡够了就换一件醒着做的事，或把觉缩短到小睡。")
+    if "structure_repeat" in issues:
+        lines.append("- 这件事今天已经出现过两次了，换一件别的，别把它排成今天的循环。")
     if reason:
         lines.append(f"- {reason}")
     lines.append("只输出一个 JSON 对象，不要解释。")
@@ -2681,7 +2762,7 @@ class ScheduleService:
                 seen = 0.0
             if text and seen >= cutoff and _content_ok(text):
                 items.append((seen, text))
-        # 超量时留**最近**报的几件：旧写法直接取列表前三个，而列表按插入顺序排，
+        # 超量时留**最近**报的几件：旧写法直接取列表前三个，而列表按排列顺序排，
         # 留下的正好是最旧的三件——最该被顶掉的反倒先喂给模型。
         # 同一毫秒报的几件 at 相同（Windows 的 time.time 粒度约 15ms），先倒转存档顺序
         # 再用稳定排序兜底：并列时越靠后（越新）的排前面。
@@ -2804,6 +2885,151 @@ class ScheduleService:
         存储不动、历史不篡改，只是不再把旧版本的设备词/含糊词念给用户看。
         """
         return self._clean(self.segments())
+
+
+    def full_day_view(self) -> list[dict[str, Any]]:
+        """00:00–24:00 的完整一天：已排的段 + 还没排的空档（纯读，不改状态）。"""
+        today = self._clock.today_str()
+        self._migrate_new_day(today)
+        if str(self._scope.get_self("today_date", "") or "") != today:
+            return []
+        now = self._clock.now()
+        now_min = now.hour * 60 + now.minute
+        rows: list[tuple[int, int, dict[str, Any]]] = []
+        for slot in self._stored_slots():
+            if not isinstance(slot, Mapping) or not self._shown(slot):
+                continue
+            lo = parse_time(slot.get("start"))
+            hi = parse_time(slot.get("end"))
+            if lo is None or hi is None or hi <= lo:
+                continue
+            lo = max(0, min(DAY_MINUTES, lo))
+            hi = max(0, min(DAY_MINUTES, hi))
+            if hi <= lo:
+                continue
+            item = {
+                "start": format_time(lo),
+                "end": format_time(hi),
+                "event": str(slot.get("event") or ""),
+                "location": str(slot.get("location") or ""),
+                "emotion": str(slot.get("emotion") or ""),
+                "sleep": slot_sleeps(slot),
+                "gap": False,
+                "now": lo <= now_min < hi,
+            }
+            rows.append((lo, hi, item))
+        carry = self._carry_slot()
+        if carry is not None:
+            lo = parse_time(carry.get("start"))
+            hi = parse_time(carry.get("end"))
+            if lo is not None and hi is not None and hi > lo:
+                item = {
+                    "start": format_time(lo),
+                    "end": format_time(hi),
+                    "event": str(carry.get("event") or SLEEP_EVENT),
+                    "location": str(carry.get("location") or ""),
+                    "emotion": str(carry.get("emotion") or ""),
+                    "sleep": True,
+                    "gap": False,
+                    "now": lo <= now_min < hi,
+                }
+                rows.append((lo, hi, item))
+        rows.sort(key=lambda pair: (pair[0], pair[1]))
+        merged: list[tuple[int, int, dict[str, Any]]] = []
+        for lo, hi, item in rows:
+            if merged and lo <= merged[-1][1]:
+                prev_lo, prev_hi, prev_item = merged[-1]
+                if item.get("gap"):
+                    continue
+                # 重叠：把后一段裁到前一段结束，避免时间线叠色
+                lo = prev_hi
+                if lo >= hi:
+                    continue
+                item = dict(item)
+                item["start"] = format_time(lo)
+            merged.append((lo, hi, item))
+        out: list[dict[str, Any]] = []
+        cursor = 0
+        for lo, hi, item in merged:
+            if lo > cursor:
+                out.append({
+                    "start": format_time(cursor),
+                    "end": format_time(lo),
+                    "event": "还没排（到这时再决定）",
+                    "location": "",
+                    "emotion": "",
+                    "sleep": False,
+                    "gap": True,
+                    "now": cursor <= now_min < lo,
+                    "past": lo <= now_min,
+                })
+            out.append(item)
+            cursor = max(cursor, hi)
+        if cursor < DAY_MINUTES:
+            out.append({
+                "start": format_time(cursor),
+                "end": "24:00",
+                "event": "还没排（到这时再决定）",
+                "location": "",
+                "emotion": "",
+                "sleep": False,
+                "gap": True,
+                "now": cursor <= now_min < DAY_MINUTES,
+                "past": DAY_MINUTES <= now_min,
+            })
+        return out
+
+    def structure_report(self) -> dict[str, Any]:
+        """今天这一整天的结构小结：空档、睡多久、过去空档与重复提醒。"""
+        try:
+            entries = self.full_day_view()
+        except Exception as exc:  # noqa: BLE001
+            return {"available": False, "reason": f"{type(exc).__name__}: {exc}"}
+        now = self._clock.now()
+        now_min = now.hour * 60 + now.minute
+        gaps = [e for e in entries if e.get("gap")]
+        gap_minutes = 0
+        past_gap_minutes = 0
+        for e in gaps:
+            lo = parse_time(e.get("start")) or 0
+            hi = parse_time(e.get("end")) or 0
+            gap_minutes += max(0, hi - lo)
+            if hi <= now_min:
+                past_gap_minutes += max(0, hi - lo)
+        sleep_minutes = 0
+        repeats: dict[str, int] = {}
+        for e in entries:
+            if e.get("gap"):
+                continue
+            lo = parse_time(e.get("start")) or 0
+            hi = parse_time(e.get("end")) or 0
+            if e.get("sleep"):
+                sleep_minutes += max(0, hi - lo)
+            event = str(e.get("event") or "").strip()
+            if event and not e.get("sleep"):
+                repeats[event] = repeats.get(event, 0) + 1
+        repeated = sorted([name for name, count in repeats.items() if count >= 2])
+        issues: list[str] = []
+        if past_gap_minutes > 60:
+            issues.append(f"今天已经过去的时段里有 {past_gap_minutes} 分钟空档")
+        if sleep_minutes > 720:
+            issues.append(f"今天已经排了 {sleep_minutes / 60:.1f} 小时睡眠")
+        if repeated:
+            issues.append("重复出现：" + "、".join(repeated[:4]))
+        return {
+            "available": True,
+            "day_minutes": DAY_MINUTES,
+            "scheduled_minutes": sum(
+                max(0, (parse_time(e.get("end")) or 0) - (parse_time(e.get("start")) or 0))
+                for e in entries if not e.get("gap")
+            ),
+            "gap_minutes": gap_minutes,
+            "past_gap_minutes": past_gap_minutes,
+            "sleep_minutes": sleep_minutes,
+            "future_unplanned_minutes": gap_minutes - past_gap_minutes,
+            "repeated": repeated,
+            "issues": issues,
+        }
 
     def last_segment(self) -> Slot | None:
         segs = self._ordered_segments()
@@ -4018,6 +4244,10 @@ class ScheduleService:
             self._purge_dirty_history()
             self._ensure_quality_stats()
             cfg = self.config
+            # v4.4.0：自由日程开启且有模型可用时不在本地用中性/素材池补空档——空档交给
+            # ensure_fresh 让模型接着排，避免满屏「倒热水 / 窝着 / 发呆」。
+            if cfg.schedule_free_planning and cfg.use_llm_schedule and self.gateway is not None:
+                return False
             now = self._clock.now()
             minutes = now.hour * 60 + now.minute
             today = self._clock.today_str()
@@ -4640,157 +4870,200 @@ class ScheduleService:
             if self._log and cfg.debug_mode:
                 self._log.info(f"[humanoid_core] 日程打断失败: {self.last_error}")
             return None
-        # ---- 质量闸（v3.0.6）：装进日程之前独立判一遍 ----
-        # prompt 里的规则是「请求」，不是「保证」。这里只判两件能客观判定的事：
-        #   ① 今天是不是已经排过同一件事（重复）；
-        #   ② 事件里的身份/关系/约定，人设里有没有依据（编造）。
-        # 判中了先带提示重写一次；仍然编造就降级成中性段——宁可只给处境词，
-        # 也不让「下午去接孩子放学」这种凭空事实进她的日程。
         degraded = False
-        evidence = self._fact_evidence(persona, cfg)
-        issues, invented = self._quality_issues(slot, evidence, prev, kind)
-        # 「睡够了还睡」也算一条：它不是重复、也不是编造，但同样是「这一段
-        # 本不该这样」。三条一起进重写，残留的重复/睡眠问题与编造都会降级。
-        if self._needless_sleep(slot, minutes):
-            issues = list(issues) + ["needless_sleep"]
-        if self._overlong_nap(slot):
-            issues = list(issues) + ["overlong_nap"]
-        if issues:
-            self._bump_quality("rewrite")
-            retried = await self._rewrite_once(
-                cfg,
-                prompt,
-                issues,
-                invented,
-                ignore_cooldown,
-                now_minute=minutes,
-                prev=prev,
-                suspended=suspended or None,
-                slate=slate_items,
-            )
-            if retried is not None:
-                raw, slot = retried
-                issues, invented = self._quality_issues(slot, evidence, prev, kind)
-                # 重写之后要重新判一遍「睡够了还睡」：只重算 repeat/invented
-                # 的话，重写版照样排睡会被静默放行（闸门等于没装）。
-                if self._needless_sleep(slot, minutes):
-                    issues = list(issues) + ["needless_sleep"]
-                if self._overlong_nap(slot):
-                    issues = list(issues) + ["overlong_nap"]
-            content = _content_codes(issues)
-            persistent_issues = [
-                issue
-                for issue in ("needless_sleep", "overlong_nap", "repeat")
-                if issue in issues
-            ]
-            for issue in persistent_issues:
-                self._bump_quality(issue)
-            if "invented" in issues or content:
-                # 编造与设备/含糊词都是**硬**问题：重写一次还这样就不让它进日程，
-                # 降级成处境词（dynamic_segment 那批词是干净的、通顺的）。
-                # 拒之前先记下来（v3.1.17）：这句写法下次不再进候选清单。
-                if low_info_issues(str(slot.get("event") or "")):
-                    self._bump_quality("low_info")
-                self._remember_reject(
-                    str(slot.get("event") or ""),
-                    "invented" if "invented" in issues else "/".join(content),
+        # v4.4.0：自由日程照 private_companion 的做法——默认不再用「invented 硬拒 /
+        # needless_sleep 硬闸 / 降级成中性词」把模型排好的生活磨平；需要旧闸门的用户
+        # 可在配置里把 schedule_free_planning 关掉，退回下面这套严格模式。
+        if cfg.schedule_free_planning:
+            # 自由日程的结构检查：只查排布，不判编造、不降级文字。
+            # 命中就带反馈重写一次；重写仍不过也保留模型这一版，不再用旧质量闸
+            # 把它磨成「窝着/发呆」。
+            free_issues = free_structure_issues(slot, minutes, history, prev, cfg)
+            if free_issues:
+                self._bump_quality("structure")
+                retried = await self._rewrite_once(
+                    cfg,
+                    prompt,
+                    free_issues,
+                    [],
+                    ignore_cooldown,
+                    now_minute=minutes,
+                    prev=prev,
+                    suspended=suspended or None,
+                    slate=slate_items,
                 )
+                if retried is not None:
+                    raw, slot = retried
+                    remain = free_structure_issues(slot, minutes, history, prev, cfg)
+                    if remain:
+                        self._bump_quality("structure_persist")
+                    if self._log:
+                        self._log.info(
+                            "[humanoid_core] 日程结构检查："
+                            + "/".join(free_issues)
+                            + ("；重写后仍：" + "/".join(remain) if remain else "；重写后通过")
+                            + f"（{self._scope.role_id}）"
+                        )
+                elif self._log:
+                    self._log.info(
+                        "[humanoid_core] 日程结构检查："
+                        + "/".join(free_issues)
+                        + "（重写未拿到结果，保留模型这一版）"
+                        + f"（{self._scope.role_id}）"
+                    )
+        if not cfg.schedule_free_planning:
+            # ---- 质量闸（v3.0.6）：装进日程之前独立判一遍 ----
+            # prompt 里的规则是「请求」，不是「保证」。这里只判两件能客观判定的事：
+            #   ① 今天是不是已经排过同一件事（重复）；
+            #   ② 事件里的身份/关系/约定，人设里有没有依据（编造）。
+            # 判中了先带提示重写一次；仍然编造就降级成中性段——宁可只给处境词，
+            # 也不让「下午去接孩子放学」这种凭空事实进她的日程。
+            degraded = False
+            evidence = self._fact_evidence(persona, cfg)
+            issues, invented = self._quality_issues(slot, evidence, prev, kind)
+            # 「睡够了还睡」也算一条：它不是重复、也不是编造，但同样是「这一段
+            # 本不该这样」。三条一起进重写，残留的重复/睡眠问题与编造都会降级。
+            if self._needless_sleep(slot, minutes):
+                issues = list(issues) + ["needless_sleep"]
+            if self._overlong_nap(slot):
+                issues = list(issues) + ["overlong_nap"]
+            if issues:
+                self._bump_quality("rewrite")
+                retried = await self._rewrite_once(
+                    cfg,
+                    prompt,
+                    issues,
+                    invented,
+                    ignore_cooldown,
+                    now_minute=minutes,
+                    prev=prev,
+                    suspended=suspended or None,
+                    slate=slate_items,
+                )
+                if retried is not None:
+                    raw, slot = retried
+                    issues, invented = self._quality_issues(slot, evidence, prev, kind)
+                    # 重写之后要重新判一遍「睡够了还睡」：只重算 repeat/invented
+                    # 的话，重写版照样排睡会被静默放行（闸门等于没装）。
+                    if self._needless_sleep(slot, minutes):
+                        issues = list(issues) + ["needless_sleep"]
+                    if self._overlong_nap(slot):
+                        issues = list(issues) + ["overlong_nap"]
+                content = _content_codes(issues)
+                persistent_issues = [
+                    issue
+                    for issue in ("needless_sleep", "overlong_nap", "repeat")
+                    if issue in issues
+                ]
+                for issue in persistent_issues:
+                    self._bump_quality(issue)
+                if "invented" in issues or content:
+                    # 编造与设备/含糊词都是**硬**问题：重写一次还这样就不让它进日程，
+                    # 降级成处境词（dynamic_segment 那批词是干净的、通顺的）。
+                    # 拒之前先记下来（v3.1.17）：这句写法下次不再进候选清单。
+                    if low_info_issues(str(slot.get("event") or "")):
+                        self._bump_quality("low_info")
+                    self._remember_reject(
+                        str(slot.get("event") or ""),
+                        "invented" if "invented" in issues else "/".join(content),
+                    )
+                    slot = self._degrade_to_neutral(
+                        cfg,
+                        minutes,
+                        prev,
+                        slate_items,
+                        avoid_optional_nap=any(
+                            issue in persistent_issues
+                            for issue in ("needless_sleep", "overlong_nap")
+                        ),
+                        allow_slate=bool(evidence.strip()),
+                    )
+                    raw = {}
+                    degraded = True
+                    if "invented" in issues:
+                        self._bump_quality("invented")
+                    if content:
+                        self._bump_quality("content")
+                    self._bump_quality("fallback")
+                    if self._log:
+                        reasons: list[str] = []
+                        if invented:
+                            reasons.append(
+                                "人设里找不到依据的「" + "/".join(invented) + "」"
+                            )
+                        if content:
+                            reasons.append("设备/含糊词 " + "/".join(content))
+                        self._log.info(
+                            "[humanoid_core] 日程质量闸："
+                            + "；".join(reasons)
+                            + "，已降级为中性段"
+                            f"（{self._scope.role_id}）"
+                        )
+                elif persistent_issues:
+                    self._remember_reject(
+                        str(slot.get("event") or ""),
+                        "/".join(persistent_issues),
+                    )
+                    slot = self._degrade_to_neutral(
+                        cfg,
+                        minutes,
+                        prev,
+                        slate_items,
+                        avoid_optional_nap=any(
+                            issue in persistent_issues
+                            for issue in ("needless_sleep", "overlong_nap")
+                        ),
+                        allow_slate=bool(evidence.strip()),
+                    )
+                    raw = {}
+                    degraded = True
+                    self._bump_quality("fallback")
+                    if self._log:
+                        self._log.info(
+                            "[humanoid_core] 日程质量闸：重写后仍有"
+                            + "、".join(persistent_issues)
+                            + "，已降级为中性段"
+                            + f"（{self._scope.role_id}）"
+                        )
+
+            # ---- 模型自审层（v3.0.11）已在 v3.1.28 删除 ----
+            # 原来每生成一段就再问一次模型「接不接得上」，判不通过就让它重写。
+            # 线上实测：它误判成「编造」而把整天日程磨成模板段的次数，比它拦下的
+            # 真问题多（_conf_schema.json 里那句说明就是这段的墓志铭），而且每段多
+            # 一次模型调用。现在改成：确定性检查常开 + 最后硬闸，不再问模型自审。
+            # 困意只当提示词里的一句建议，不在这里强制改写模型给的段（v3.1.36 起）：
+            # 她困了还醒着是模型和身体数值自己的事，硬把段换成睡会把她整天排醒着
+            # 的事全作废，也不是用户要的「按困意生成」。
+
+            # ---- 最后一道硬闸（v3.1.16）----
+            # 重写版、审查改好的版本、甚至降级后的处境词，写进状态前都再验一次事件文本。
+            # 这一道不看质量闸开关：设备词进日程是产品约束，不是可选项。
+            # v3.1.17 起连「低信息量」一起验；v3.1.25 起不再放过 status 段——模型会
+            # 直接回一个 status:true 的「手头有东西要处理」，那和处境词一样是空话。
+            final_text = str(slot.get("event") or "")
+            final_issues = content_issues(final_text) + species_issues(final_text, kind)
+            if not final_issues and not slot.get("sleep"):
+                final_issues = low_info_issues(final_text)
+            if final_issues:
+                self._remember_reject(final_text, "/".join(final_issues))
                 slot = self._degrade_to_neutral(
                     cfg,
                     minutes,
                     prev,
                     slate_items,
-                    avoid_optional_nap=any(
-                        issue in persistent_issues
-                        for issue in ("needless_sleep", "overlong_nap")
-                    ),
                     allow_slate=bool(evidence.strip()),
                 )
-                raw = {}
                 degraded = True
-                if "invented" in issues:
-                    self._bump_quality("invented")
-                if content:
-                    self._bump_quality("content")
+                self._bump_quality("content_final")
                 self._bump_quality("fallback")
                 if self._log:
-                    reasons: list[str] = []
-                    if invented:
-                        reasons.append(
-                            "人设里找不到依据的「" + "/".join(invented) + "」"
-                        )
-                    if content:
-                        reasons.append("设备/含糊词 " + "/".join(content))
                     self._log.info(
-                        "[humanoid_core] 日程质量闸："
-                        + "；".join(reasons)
+                        "[humanoid_core] 日程最终校验：事件里仍有 "
+                        + "/".join(final_issues)
                         + "，已降级为中性段"
                         f"（{self._scope.role_id}）"
                     )
-            elif persistent_issues:
-                self._remember_reject(
-                    str(slot.get("event") or ""),
-                    "/".join(persistent_issues),
-                )
-                slot = self._degrade_to_neutral(
-                    cfg,
-                    minutes,
-                    prev,
-                    slate_items,
-                    avoid_optional_nap=any(
-                        issue in persistent_issues
-                        for issue in ("needless_sleep", "overlong_nap")
-                    ),
-                    allow_slate=bool(evidence.strip()),
-                )
-                raw = {}
-                degraded = True
-                self._bump_quality("fallback")
-                if self._log:
-                    self._log.info(
-                        "[humanoid_core] 日程质量闸：重写后仍有"
-                        + "、".join(persistent_issues)
-                        + "，已降级为中性段"
-                        + f"（{self._scope.role_id}）"
-                    )
 
-        # ---- 模型自审层（v3.0.11）已在 v3.1.28 删除 ----
-        # 原来每生成一段就再问一次模型「接不接得上」，判不通过就让它重写。
-        # 线上实测：它误判成「编造」而把整天日程磨成模板段的次数，比它拦下的
-        # 真问题多（_conf_schema.json 里那句说明就是这段的墓志铭），而且每段多
-        # 一次模型调用。现在改成：确定性检查常开 + 最后硬闸，不再问模型自审。
-        # 困意只当提示词里的一句建议，不在这里强制改写模型给的段（v3.1.36 起）：
-        # 她困了还醒着是模型和身体数值自己的事，硬把段换成睡会把她整天排醒着
-        # 的事全作废，也不是用户要的「按困意生成」。
-
-        # ---- 最后一道硬闸（v3.1.16）----
-        # 重写版、审查改好的版本、甚至降级后的处境词，写进状态前都再验一次事件文本。
-        # 这一道不看质量闸开关：设备词进日程是产品约束，不是可选项。
-        # v3.1.17 起连「低信息量」一起验；v3.1.25 起不再放过 status 段——模型会
-        # 直接回一个 status:true 的「手头有东西要处理」，那和处境词一样是空话。
-        final_text = str(slot.get("event") or "")
-        final_issues = content_issues(final_text) + species_issues(final_text, kind)
-        if not final_issues and not slot.get("sleep"):
-            final_issues = low_info_issues(final_text)
-        if final_issues:
-            self._remember_reject(final_text, "/".join(final_issues))
-            slot = self._degrade_to_neutral(
-                cfg,
-                minutes,
-                prev,
-                slate_items,
-                allow_slate=bool(evidence.strip()),
-            )
-            degraded = True
-            self._bump_quality("content_final")
-            self._bump_quality("fallback")
-            if self._log:
-                self._log.info(
-                    "[humanoid_core] 日程最终校验：事件里仍有 "
-                    + "/".join(final_issues)
-                    + "，已降级为中性段"
-                    f"（{self._scope.role_id}）"
-                )
 
         if suspended and str(slot.get("event") or "") == str(suspended.get("event") or ""):
             # resume 成功（或模型自己又排了同一件事）：挂起结束。

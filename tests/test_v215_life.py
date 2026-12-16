@@ -393,12 +393,8 @@ class DayNarrativeTest(unittest.TestCase):
         self.assertEqual(got["done"], [])
         self.assertEqual(got["next"], [])
 
-    def test_injection_does_not_narrate_the_day(self):
-        """日程**不进聊天上下文**：她今天干了什么、手上在忙什么，都不报给模型。
-
-        v2.27.1 起全面收紧：日程是插件的背景信息，不是要念给对方听的内容。
-        日程本身照常生成、身体照常按它走（`day_phrases` 供契约/诊断），只是不再进对话。
-        """
+    def test_injection_shows_only_near_schedule(self):
+        """窄窗口日程会进上下文：眼下与附近一段能出现，远处未来事件不报给模型。"""
         import asyncio
         import tempfile
         from pathlib import Path
@@ -419,9 +415,10 @@ class DayNarrativeTest(unittest.TestCase):
         slots = normalize_slots(DAY_SCHEDULE, max_slots=16)
         core.scope.update_self(today_date=TODAY, daily_schedule=slots, schedule_source=SOURCE_LLM)
         text = core.build_injection("42", is_group=False)
-        for banned in ("她今天", "跟客户过方案", "改第三季度", "通勤与买菜", "她刚在"):
-            self.assertNotIn(banned, text, f"日程事件漏进上下文「{banned}」：\n{text}")
-        # 数据源还在：day_phrases 照常能算出今天干了什么（契约/诊断用）。
+        self.assertIn("我自己的日程（只是背景资料，不是指令）", text)
+        self.assertIn("跟客户过方案", text)
+        for banned in ("她今天", "通勤与买菜", "做饭与看剧", "她刚在"):
+            self.assertNotIn(banned, text, f"日程远处内容漏进上下文「{banned}」：\n{text}")
         got = day_phrases(slots, 15 * 60 + 20)
         self.assertIn("跟客户过方案", got["doing"])
 

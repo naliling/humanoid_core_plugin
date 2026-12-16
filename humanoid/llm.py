@@ -914,6 +914,20 @@ class CallGate:
         self._sync_from_disk()
         wall = self._wall() if now is None else float(now)
 
+        # v4.4.0：自由日程模式下，日程生成是她自己的日子——不因「没人跟她说话」而静默，
+        # 也不被最小调用间隔挡住；否则日程会一直停在几小时前，只剩睡/窝着/发呆。
+        # 每日预算仍然生效。关闭 schedule_free_planning 则退回旧节流。
+        if purpose == PURPOSE_SCHEDULE and not budget_only:
+            try:
+                _free_schedule = bool(self._config().schedule_free_planning)
+            except Exception:  # noqa: BLE001 - 配置读不到按默认自由日程处理
+                _free_schedule = True
+            if _free_schedule:
+                denied = self._budget_verdict(purpose, self._daily_budget())
+                if denied is not None:
+                    return denied
+                return GateVerdict(True, _GATE_OFF, "日程生成按她自己的日子走，不参与空闲/间隔节流")
+
         if budget_only:
             denied = self._budget_verdict(purpose, self._daily_budget())
             if denied is not None:

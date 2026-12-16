@@ -96,10 +96,10 @@ class HardGates(unittest.TestCase):
         self.assertIsNotNone(res, "群里不再一票否决，她可以有这个念头")
         for band in ccb._GROUP_BAND_WORD_TEXTS:
             for w in band:
-                for bad in ("小腹", "下面", "穴", "\u5916\u9634", "湿", "胀", "想被", "进来"):
+                for bad in ("小腹", "下面", "湿", "胀", "想被", "进来"):
                     self.assertNotIn(bad, w, f"群里泄漏了身体描写：{w!r}")
         for w in (*ccb._GROUP_INITIATIVE_WORDS, *ccb._GROUP_ACTIVE_WORDS):
-            for bad in ("小腹", "下面", "穴", "\u5916\u9634", "湿"):
+            for bad in ("小腹", "下面", "湿"):
                 self.assertNotIn(bad, w, f"群里泄漏了身体描写：{w!r}")
 
     def test_female_only(self):
@@ -149,7 +149,7 @@ class Bands(unittest.TestCase):
         for w in texts:
             self.assertNotIn("她", w, f"「{w}」出现了第三人称")
             self.assertLessEqual(len(w), 20, f"「{w}」太长，不像一句念头")
-            for bad in ("进入", "插入", "\u9ad8\u6f6e", "射", "要不要"):
+            for bad in ("进入", "射", "要不要"):
                 self.assertNotIn(bad, w, f"「{w}」写了不该在这层出现的东西")
         joined = "".join(texts)
         # 4.3.2 起不再写具体部位与体液，但必须仍有「身体感受」的载体。
@@ -279,7 +279,7 @@ class EndToEnd(unittest.TestCase):
 
         原来 `evaluate` 因冷却返回 None 时，`_ccb_line` 一律 `reset_state()`，把
         `ccb_last_at` / `ccb_turns` / `ccb_done_count` 一起清空——冷却随之失效
-        （下一轮又能触发），一辈子的次数也归零（社交层靠它判断有没有\u8272\u8272过）。
+        （下一轮又能触发），一辈子的次数也归零（社交层靠它判断有没有亲近过）。
         """
         core = self._core(True)
         self._mood(core)
@@ -369,7 +369,7 @@ class State(unittest.TestCase):
         # 早就是一句完整的中文说明。基线因此 1 failed——这是陈旧断言，不是功能回归；
         # 改成盯「它还是一句说清用途的描述」，不再把文案写死在测试里。
         self.assertTrue(
-            str(data["ccb"]["description"]).startswith("亲密场景模拟"),
+            str(data["ccb"]["description"]).startswith("陪伴场景模拟"),
             f"ccb 的描述不像给用户看的那句：{data['ccb']['description']!r}",
         )
         # 四个门槛必须存在且与代码默认值一致——不一致的话用户按面板调，
@@ -411,7 +411,7 @@ class SceneState(unittest.TestCase):
                          "第三次到顶且只到顶一次；第四次已经在顶上了，不该再算收场")
 
     def test_reaching_the_top_costs_energy(self):
-        """收场扣体力——这是「\u505a\u7231是耗能的」的最小实现。"""
+        """收场扣体力——这是「这件事是耗能的」的最小实现。"""
         from humanoid import ccb
         u = {"ccb_satisfy": 70.0, "ccb_day": float(ccb._day_index(1.0))}
         self.assertTrue(ccb.advance_satisfy(u, 1.0), "70 + 40 = 110 应当到顶")

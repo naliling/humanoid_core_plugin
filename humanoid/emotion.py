@@ -527,7 +527,7 @@ class EmotionLayer:
         #
         # 两版都错过：
         #   · `abs(hash(str(user_id))) % 3`——Python 的字符串 hash 每个进程都加随机盐，
-        #     同一个用户**每次重启**就换一个维度。（这也是最早暴露出随机测试失败的原因。）
+        #     同一个用户**每次重启**就换一个维度。（这也是最早显现出随机测试失败的原因。）
         #   · 改成 blake2b 但种子只有 role+uid——跨进程稳了，却**一辈子只抽一种措辞**：
         #     实测同一个用户连跑 6 天，六天全是「有点想说话」。一个人不会永远心里只说一句。
         #
@@ -678,7 +678,7 @@ class EmotionLayer:
         idx = int.from_bytes(hashlib.blake2b(raw, digest_size=8).digest(), "big") % 2
         user_state = self._core._scope.user_state(user_id)
         _cfg = self._core.config
-        # (P3）：安全闸。人设命中未成年 / 血缘 → 整条功能不生效，
+        # (P3）：安全闸。人设命中低龄 / 血缘 → 整条功能不生效，
         # 连"内心话"都不出。放在这里而不是只在 `evaluate` 里，是因为这条路径
         # 还要推进状态、扣精力——被挡的人不该留下任何账。
         safety = _ccb.safety_block(persona_prompt)

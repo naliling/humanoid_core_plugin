@@ -27,7 +27,7 @@ FIXED_MOMENT = datetime(2026, 8, 22, 9, 0, tzinfo=TZ)
 
 
 def cfg(**kw) -> HumanoidConfig:
-    return HumanoidConfig.from_raw({"timezone_city": "北京", **kw})
+    return HumanoidConfig.from_raw({"timezone_city": "北京", "schedule_free_planning": False, **kw})
 
 
 class TemplateFallbackLogTest(unittest.IsolatedAsyncioTestCase):

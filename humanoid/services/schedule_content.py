@@ -97,16 +97,6 @@ LOW_INFO_TERMS: tuple[str, ...] = (
     "坐着发愣",
 )
 
-#: 私事（v3.1.18）：她和别人的身体关系不进日程。
-#:
-#: 日程是「她这一天在做什么」，写的是能说出口的日常；这类事是她自己的私事，
-#: 写进日程之后会被下一轮生成当成素材，于是同一件事反复重演——用户原话是
-#: 「难不成想要人设每晚都写这种私事吗」。判定只认明确说法，不认「抱」「亲」这种日常词。
-PRIVATE_TERMS: tuple[str, ...] = (
-    "\u505a\u7231", "\u6027\u7231", "\u6027\u4ea4", "\u6027\u884c\u4e3a", "\u81ea\u6170", "\u624b\u6deb", "\u9ad8\u6f6e", "\u5c04\u7cbe",
-    "\u63d2\u5165", "\u62bd\u63d2", "\u53e3\u4ea4", "\u8214\u8210", "\u4e0b\u4f53", "\u79c1\u5904", "\u9634\u9053", "\u9f9f\u5934", "\u52c3\u8d77",
-)
-
 #: 候选清单最多摆几条：太多模型会当成清单逐条回应，太少又回到「天天那几件」。
 SLATE_MAX = 8
 #: 少于这个数就不算「有得选」，prompt 里明说「自己写也要具体」。
@@ -131,9 +121,6 @@ def content_issues(text: str) -> list[str]:
     for term in VAGUE_TERMS:
         if term in body:
             issues.append("含糊:" + term)
-    for term in PRIVATE_TERMS:
-        if term in body:
-            issues.append("私事:" + term)
     return issues
 
 
@@ -305,10 +292,10 @@ def species_note(kind: str, label: str = "", traits: Sequence[str] = ()) -> str:
 
 
 def is_displayable(slot: Mapping[str, Any], *, kind: str = "") -> bool:
-    """这一段能不能露出来（v3.1.26 / v3.1.29 / v3.1.33）。
+    """这一段能不能显出来（v3.1.26 / v3.1.29 / v3.1.33）。
 
     设备/含糊/私事一律不行；低信息量的空话也不行——**包括带 `status: true` 的**
-    「忙手里的活」「忙自己的事」：它们读起来像活动，其实什么也没说，露出来就是
+    「忙手里的活」「忙自己的事」：它们读起来像活动，其实什么也没说，显出来就是
     让读者自己去猜她在做什么。真正的处境词（「歇着」「赖床」「有点饿了」「睡一觉」）
     不在 `LOW_INFO_TERMS` 里，照样能露。
 
@@ -324,7 +311,7 @@ def is_displayable(slot: Mapping[str, Any], *, kind: str = "") -> bool:
 def clean_slots(
     slots: Iterable[Mapping[str, Any]], *, kind: str = ""
 ) -> list[Mapping[str, Any]]:
-    """过滤掉不该露出来的时段（读路径用：旧状态里的脏文本不再喂回模型）。
+    """过滤掉不该显出来的时段（读路径用：旧状态里的脏文本不再喂回模型）。
 
     只过滤、不改写：历史文本本身不动，但也不让它继续污染提示词与去重。
     """

@@ -37,7 +37,8 @@ from .fakes import (
 
 
 def cfg(**overrides) -> HumanoidConfig:
-    return HumanoidConfig.from_raw(overrides)
+    # 旧节流行为的回归用严格模式；自由日程的新行为另见 test_v4316_free_schedule.py。
+    return HumanoidConfig.from_raw({"schedule_free_planning": False, **overrides})
 
 
 class ResolverTest(unittest.TestCase):

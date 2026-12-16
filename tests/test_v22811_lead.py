@@ -34,7 +34,7 @@ SCHEMA = json.loads((PLUGIN_ROOT / "_conf_schema.json").read_text(encoding="utf-
 
 class DetectActionTest(unittest.TestCase):
     def test_her_action(self):
-        for text in ("她按住他的手腕", "自己坐上来", "把他推倒", "跨坐在他身上"):
+        for text in ("她按住他的手腕", "自己坐上来", "把他推倒", "贴紧他身上"):
             self.assertGreater(ccb.detect_action(text), 0, text)
 
     def test_no_action(self):

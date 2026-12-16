@@ -287,6 +287,9 @@ class HumanoidConfig:
     # 日程直接按 AstrBot 当前生效的人格设定生成（v2.15 起）。关掉后 prompt 里不带入设，
     # 回到中性身份；schedule_prompt_extra 两种情况下都照带。
     schedule_use_persona: bool = True
+    # v4.4.0 自由日程：不再用 invented 硬拒 / needless_sleep 硬闸 / 本地空档补位；
+    # 默认开。关掉退回旧的严格日程闸门。
+    schedule_free_planning: bool = True
 
     admin_qq: tuple[str, ...] = ()
     # 预置角色 QQ（issue #11 第 4 条）：这些号没发过消息也给她开一份身份档案，
@@ -445,10 +448,10 @@ class HumanoidConfig:
     intimate_enabled: bool = False
     # 场内节奏：slow 慢热 / normal 适中 / fast 偏快 / instant 一触即达。
     intimate_pace: str = "normal"
-    # 亲密偏好池：38 项（16 触碰 / 10 语气 / 12 场景），按人自动抽定 2+2+2。
+    # 亲密偏好池：23 项（13 触碰 / 10 语气），按人自动抽定 2+2。
     # 关掉 = 只有兴奋度与体力，没有软肋层。
     intimate_traits_enabled: bool = True
-    # 人格级偏好指定（如「触碰:耳垂,锁骨；场景:浴室水汽」）。空 = 自动抽定。
+    # 人格级偏好指定（如「触碰:耳垂,锁骨；语气:撒娇」）。空 = 自动抽定。
     intimate_traits_spec: str = ""
     # 是否允许选 instant 档。关掉时配置填了 instant 也按 normal 走：
     # 那一档的体验强度与其它三档不在同一量级，值得一个单独的确认动作。
@@ -758,6 +761,7 @@ class HumanoidConfig:
             ),
             schedule_time_granularity=c("schedule_time_granularity", tuple(GRANULARITY_MINUTES)),
             schedule_use_persona=b("schedule_use_persona"),
+            schedule_free_planning=b("schedule_free_planning"),
             admin_qq=_as_str_tuple(pick("admin_qq")),
             preset_role_ids=s_opt("preset_role_ids"),
             weather_enabled=b("weather_enabled"),

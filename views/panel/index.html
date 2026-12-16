@@ -60,7 +60,7 @@ html[data-theme="light"] body::after{background-image:radial-gradient(rgba(17,24
 @keyframes markIn{0%{opacity:0; transform:translate3d(0,14px,0)}25%{opacity:1; transform:none}70%{opacity:1}100%{opacity:0; transform:translate3d(0,-10px,0)}}
 @keyframes introSpin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){
-  .aurora i{animation:none} #intro{animation-duration:.5s} #intro .mark{animation-duration:.5s}
+  .aurora i{animation:none} #intro{animation-duration:3s} #intro .mark{animation-duration:3s}
 }
 
 /* ── 骨架 ─────────────────────────────────────────────────────────────── */
@@ -735,6 +735,9 @@ async function renderDay(s) {
   const wake = brief.wake || {};
   const routine = brief.routine || {};
   const segs = (dd && Array.isArray(dd.display)) ? dd.display : [];
+  const full = (dd && Array.isArray(dd.full_day)) ? dd.full_day : [];
+  const struct = (dd && dd.structure && typeof dd.structure === "object") ? dd.structure : {};
+
   const slotOf = function (x) {
     if (typeof x === "string") return x;
     if (!x || typeof x !== "object") return "";
@@ -783,9 +786,27 @@ async function renderDay(s) {
     + '<button class="btn primary" data-act="schedule" data-op="reset">重排今天</button>'
     + '<button class="btn" data-act="schedule" data-op="interrupt">打断</button>'
     + '<button class="btn" data-act="schedule" data-op="next">继续</button></div></div>';
-  const trackCard = card("今天的格子", dayTrack(segs) + '<div class="hint">按钟点画：有颜色的是排好的段，粉色竖线是现在，空白是没排。</div>');
+  const fullRows = full.length ? full.map(function (x) {
+    const gap = !!x.gap;
+    const span = esc(x.start || "") + "–" + esc(x.end || "");
+    const body = gap ? esc(x.event || "还没排") : esc(x.event || "") + (x.location ? " · " + esc(x.location) : "") + (x.sleep ? " · 睡" : "");
+    return '<div class="kv"' + (gap ? ' style="opacity:.55"' : "") + "><span>" + span + "</span><span>" + body + (x.now ? "（此刻）" : "") + "</span></div>";
+  }).join("") : '<div class="hint">今天还没有日程段。</div>';
+  let structRows = "";
+  if (struct.available) {
+    const mins = function (v) { return v == null ? "—" : fmtNum(Math.round(v)) + " 分钟"; };
+    structRows = '<div class="kv"><span>已排</span><span>' + mins(struct.scheduled_minutes) + "</span></div>"
+      + '<div class="kv"><span>今天空档</span><span>' + mins(struct.gap_minutes) + "（其中已经过去 " + mins(struct.past_gap_minutes) + "）</span></div>"
+      + '<div class="kv"><span>睡眠合计</span><span>' + mins(struct.sleep_minutes) + "</span></div>"
+      + (struct.repeated && struct.repeated.length ? '<div class="hint">重复出现：' + esc(struct.repeated.join("、")) + "</div>" : "")
+      + (struct.issues && struct.issues.length ? '<div class="hint">提醒：' + esc(struct.issues.join("；")) + "</div>" : '<div class="hint">结构检查没发现问题。</div>');
+  } else if (dd) {
+    structRows = '<div class="hint">结构报告读不到。</div>';
+  }
+  const trackCard = card("完整一天（00:00–24:00）", dayTrack(full.length ? full : segs) + '<div class="hint">按钟点画：有颜色的是已排的段，淡色是还没排的空档，粉色竖线是现在。</div>');
   page.innerHTML = '<div class="grid" style="margin-bottom:12px">' + trackCard + "</div>"
-    + '<div class="grid two">' + card("一天的线", tl) + card("睡眠与作息", side.join("") + routineHtml) + "</div>"
+    + '<div class="grid two">' + card("完整一天（00:00–24:00）", fullRows) + card("结构检查", structRows) + "</div>"
+    + '<div class="grid two" style="margin-top:12px">' + card("一天的线", tl) + card("睡眠与作息", side.join("") + routineHtml) + "</div>"
     + '<div class="grid" style="margin-top:12px">' + card("日程操作", ops) + "</div>";
 }
 function dayTrack(segs) {
@@ -805,7 +826,9 @@ function dayTrack(segs) {
     if (a === null || b === null || b <= a) return "";
     const left = (a / 1440) * 100;
     const width = ((b - a) / 1440) * 100;
-    return '<i class="trkseg" style="left:' + left.toFixed(2) + "%;width:" + width.toFixed(2) + '%"></i>';
+    const cls = x.gap ? "trkseg gap" : "trkseg";
+    const dim = x.gap ? ";opacity:.18" : "";
+    return '<i class="' + cls + '" style="left:' + left.toFixed(2) + "%;width:" + width.toFixed(2) + "%" + dim + '"></i>';
   }).join("");
   const now = new Date();
   const nowPct = ((now.getHours() * 60 + now.getMinutes()) / 1440) * 100;
@@ -814,6 +837,34 @@ function dayTrack(segs) {
   }).join("");
   return '<div class="track"><div class="trkbar">' + blocks + '<span class="trknow" style="left:' + nowPct.toFixed(2) + '%"></span></div><div class="trkaxis">' + ticks + "</div></div>";
 }
+function renderRelationship(r, err) {
+  if (!state.user) return card("关系画像与理解", '<div class="hint">先在右上角填用户 ID 再刷新：这里显示她对那个人的资料、理解和靠近感。</div>');
+  if (err) return card("关系画像与理解", '<div class="hint">读不到：' + esc(err) + "</div>");
+  if (!r || r.available === false) return card("关系画像与理解", '<div class="hint">' + esc((r && r.reason) || "读不到关系账本") + "</div>");
+  const aff = r.affect || {};
+  const head = '<div class="kv"><span>靠近感</span><span>' + esc(aff.label || "—") + "（" + fmtNum(aff.score) + "）</span></div>"
+    + '<div class="kv"><span>亲近值</span><span>' + fmtNum(aff.affinity) + " · " + esc(aff.milestone_label || aff.milestone || "—") + "</span></div>"
+    + '<div class="kv"><span>互动回合</span><span>' + fmtNum(aff.interactions) + "</span></div>";
+  const labels = r.profile_labels || {};
+  const prof = r.profile || {};
+  const profHtml = Object.keys(labels).map(function (k) {
+    return '<div class="toolbar"><label style="min-width:48px">' + esc(labels[k])
+      + '</label><input id="relProf_' + esc(k) + '" value="' + esc(prof[k] || "") + '" placeholder="未填" style="flex:1">'
+      + '<button class="btn ghost" data-act="rel_profile" data-field="' + esc(k) + '">存</button></div>';
+  }).join("");
+  const mems = (r.memories || []).map(function (m) {
+    return '<div class="relrow"><div class="who"><b>' + esc(m.text) + "</b><span>" + esc(m.status_text || m.status)
+      + " · " + esc(m.source || "") + " · " + esc(String(m.id || "").slice(0, 8)) + "</span></div>"
+      + '<div class="ops">' + (m.status !== "adopted" ? '<button class="btn" data-act="rel_adopt" data-id="' + esc(m.id) + '">采用</button>' : "")
+      + '<button class="btn" data-act="rel_retract" data-id="' + esc(m.id) + '">撤回</button></div></div>';
+  }).join("") || '<div class="hint">还没有理解。她会从聊天里提候选，只有已采用的理解会进上下文。</div>';
+  const add = '<div class="toolbar"><input id="relMemText" placeholder="让她记住关于这个人的事" style="flex:1">'
+    + '<button class="btn primary" data-act="rel_remember">记住</button></div>';
+  return '<div class="grid two" style="margin-top:12px">'
+    + card("关系画像 · " + esc(r.char_name || r.role_id || "") + " → " + esc(r.user_id), head + profHtml, "资料是角色对那个人的主观视角，不是对方客观档案。")
+    + card("她对那个人的理解", add + mems, "只有「已采用」进入模型上下文；撤回后不再出现。") + "</div>";
+}
+
 async function renderRelations(force) {
   const page = $('[data-page="relations"]');
   if (!page) return;
@@ -829,6 +880,12 @@ async function renderRelations(force) {
     } catch (e) {
       state.relations = { available: false, reason: e.message, rows: [], stats: {} };
     }
+  }
+  let relationship = null;
+  let relErr = "";
+  if (state.user) {
+    try { relationship = await call("relationship" + q(state.role, state.user)); }
+    catch (e) { relErr = e.message; }
   }
   const r = state.relations || {};
   if (!r.available) {
@@ -878,6 +935,7 @@ async function renderRelations(force) {
   }).join("") : '<div class="empty">这个角色名下还没有任何用户。群里有人跟她说过话，或你手动改过一次好感，这里才会有人。</div>';
   page.innerHTML = '<div class="grid two">' + card("关系总览", head)
     + card("这一页改什么", '<div class="hint">改好感走和自由台同一条写入通道：0~100 越界直接拒绝。清事件只清行为服务里按人存的事件记忆，好感与回合数不动。名单在服务端翻页：一个角色名下可能有几千人。</div>') + "</div>"
+    + renderRelationship(relationship, relErr)
     + '<div class="grid" style="margin-top:12px">' + card("好友与关系", bar + list, "按好感从高到低；没有情绪档案的人显示 —，第一次写入会建档。") + "</div>";
 }
 
@@ -1119,6 +1177,34 @@ $("#scroll").addEventListener("click", async function (e) {
   const btn = e.target.closest("button[data-act]");
   if (!btn) return;
   const act = btn.dataset.act;
+  if (act === "rel_profile" || act === "rel_remember" || act === "rel_adopt" || act === "rel_retract") {
+    if (!state.role) { toast("先选一个角色", "bad"); return; }
+    if (!state.user) { toast("先在右上角填用户 ID", "bad"); return; }
+    const body = { role_id: state.role, user_id: state.user, action: "" };
+    if (act === "rel_profile") {
+      const field = btn.dataset.field || "";
+      const input = document.getElementById("relProf_" + field);
+      body.action = "profile";
+      body.field = field;
+      body.value = input ? input.value.trim() : "";
+    } else if (act === "rel_remember") {
+      const input = $("#relMemText");
+      const content = input ? input.value.trim() : "";
+      if (!content) { toast("先写要记住的事", "bad"); return; }
+      body.action = "remember";
+      body.content = content;
+    } else {
+      body.action = "review";
+      body.id = btn.dataset.id || "";
+      body.state = act === "rel_adopt" ? "adopted" : "retracted";
+    }
+    try {
+      await call("relationship/set", body);
+      toast(act === "rel_profile" ? "资料已保存" : act === "rel_remember" ? "已记住" : act === "rel_adopt" ? "已采用" : "已撤回", "ok");
+      await renderRelations(true);
+    } catch (e) { toast(e.message, "bad"); }
+    return;
+  }
   if (act === "rel_all") {
     const rl = state.relQuery || (state.relQuery = { q: "", sort: "affection", offset: 0, all: false });
     rl.all = !rl.all;

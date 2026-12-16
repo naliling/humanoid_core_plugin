@@ -9,7 +9,7 @@ desc: |
   亲密场景默认关闭，需要时再开。群聊只对已有档案的人更新情绪，节奏更宽。长期记忆仍由专门的记忆插件负责。
 
   本插件与 Pro 版共用同一套状态机、日程、情绪、关系与判定，差别只在注入文案的表述。Pro 版（插件 ID astrbot_plugin_humanoid_pro，仓库 https://github.com/naliling/astrbot_plugin_humanoid_pro）与市场版二选一安装，共用同一份数据目录（`plugin_data/humanoid_core/`），切换版本时身体、情绪、关系、日程直接接上。
-version: 4.3.13
+version: 4.3.20
 author: 娜莉灵
 repo: https://github.com/naliling/astrbot_plugin_humanoid_core
 astrbot_version: ">4.27.5"

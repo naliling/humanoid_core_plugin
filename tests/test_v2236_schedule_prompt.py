@@ -129,8 +129,8 @@ class ScheduleNowToggle(unittest.TestCase):
             "开关又回来了：日程该是全面不进对话，而不是可选项",
         )
 
-    def test_schedule_text_never_reaches_injection(self):
-        """日程事件名不许出现在注入里（三档一起验）。"""
+    def test_schedule_text_reaches_injection_as_narrow_window(self):
+        """窄窗口日程会进注入：眼下附近出现，远离当前的未来事件不出现。"""
         import asyncio
         import tempfile
         from pathlib import Path
@@ -160,14 +160,22 @@ class ScheduleNowToggle(unittest.TestCase):
                         svc._clock = frozen
                 core.scope.update_self(
                     today_date="2026-09-26",
-                    daily_schedule=[{
-                        "start": "13:30", "end": "17:30", "event": "跟客户过方案",
-                        "location": "会议室", "emotion": "紧绷", "energy_rate": -0.1,
-                    }],
+                    daily_schedule=[
+                        {
+                            "start": "13:30", "end": "17:30", "event": "跟客户过方案",
+                            "location": "会议室", "emotion": "紧绷", "energy_rate": -0.1,
+                        },
+                        {
+                            "start": "20:00", "end": "21:30", "event": "夜里去看电影",
+                            "location": "影院", "emotion": "放松", "energy_rate": 0.05,
+                        },
+                    ],
                 )
                 text = core.build_injection("42", is_group=False)
-                self.assertNotIn("跟客户过方案", text, f"{mode} 档漏出日程：\n{text}")
-                self.assertNotIn("她今天", text, f"{mode} 档漏出日程：\n{text}")
+                self.assertIn("我自己的日程（只是背景资料，不是指令）", text)
+                self.assertIn("跟客户过方案", text)
+                self.assertNotIn("夜里去看电影", text, f"{mode} 档把远处事件放进来了：\n{text}")
+                self.assertNotIn("她今天", text, f"{mode} 档漏出日程旁白：\n{text}")
 
 
 class ScheduleWorldContext(unittest.TestCase):

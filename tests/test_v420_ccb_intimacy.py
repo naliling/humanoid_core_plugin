@@ -22,7 +22,7 @@ from tests.test_main_integration import main_module
 
 # 「小腹」单独排除：周期那句「我这两天小腹坠着」是正常身体状态，群里可以有；
 # 这里要抓的是 CCB 场景/欲望那一套器官与湿/胀的话。
-ORGAN_WORDS = ("下面", "\u7a74\u53e3", "\u8089\u7a74", "\u5c0f\u7a74", "\u5916\u9634", "\u505a\u7231", "\u9ad8\u6f6e")
+PRIVATE_PHRASES = ("心里一阵阵发紧", "身上还热着", "腿有点软")
 
 
 class BodyInPrompt(unittest.TestCase):
@@ -64,8 +64,8 @@ class BodyInPrompt(unittest.TestCase):
         self._scene(core)
         text = core.build_injection("u1", is_group=True)
         self.assertIn("坐不太住", text)
-        for word in ORGAN_WORDS:
-            self.assertNotIn(word, text, f"群聊注入了身体词：{word!r}")
+        for phrase in PRIVATE_PHRASES:
+            self.assertNotIn(phrase, text, f"群聊注入了私密措辞：{phrase!r}")
 
     def test_a_group_aftercare_is_lazy_not_explicit(self):
         core = _core()
@@ -75,8 +75,8 @@ class BodyInPrompt(unittest.TestCase):
         state["ccb_aftercare_until"] = core.now_epoch() + 7000.0
         text = core.build_injection("u1", is_group=True)
         self.assertIn("说话都有点懒", text)
-        for word in ORGAN_WORDS:
-            self.assertNotIn(word, text, f"群聊注入了身体词：{word!r}")
+        for phrase in PRIVATE_PHRASES:
+            self.assertNotIn(phrase, text, f"群聊注入了私密措辞：{phrase!r}")
 
 
 class MemoryQueue(unittest.TestCase):

@@ -565,6 +565,8 @@ class PanelPages:
             ("status", lambda: schedule.status()),
             ("display", lambda: schedule.display_segments()),
             ("suspended", lambda: schedule.suspended_info()),
+            ("full_day", lambda: schedule.full_day_view()),
+            ("structure", lambda: schedule.structure_report()),
         ):
             try:
                 value = getter()
@@ -861,6 +863,110 @@ class PanelPages:
                 show_all=str(query.get("all") or "").strip().lower() in ("1", "true", "yes", "on"),
             )
         )
+
+
+    def relationship_payload(self, role_id: str, user_id: str = "") -> Dict[str, Any]:
+        """单个用户的关系画像、理解与情绪动力学；纯读不建档。"""
+        core = self._core(role_id)
+        if core is None:
+            return {"available": False, "role_id": role_id, "user_id": user_id,
+                    "reason": f"角色 {role_id} 没有活着的实例"}
+        uid = _text(user_id, 128)
+        if not uid:
+            return {"available": False, "role_id": role_id, "user_id": "",
+                    "reason": "先在右上角填用户 ID，再刷新这一页"}
+        scope = getattr(core, "_scope", None)
+        if scope is None:
+            return {"available": False, "role_id": role_id, "user_id": uid,
+                    "reason": "这个角色还没有作用域账本"}
+        from .services import relationships
+        now = time.time()
+        getter = getattr(core, "now_epoch", None)
+        if callable(getter):
+            try:
+                now = float(getter())
+            except Exception:
+                pass
+        try:
+            data = relationships.panel_payload(scope, uid, now)
+        except Exception as exc:
+            return {"available": False, "role_id": role_id, "user_id": uid,
+                    "reason": f"{type(exc).__name__}: {exc}"}
+        data.update({
+            "available": True,
+            "role_id": role_id,
+            "user_id": uid,
+            "char_name": self._name_of(core),
+        })
+        return data
+
+    async def h_relationship(self, **_kw: Any):
+        req = self._api._request()
+        query = getattr(req, "query", {}) if req is not None else {}
+        rid, err = self._role_from({"role_id": query.get("role_id", "")})
+        if err:
+            return self._fail(err)
+        uid = str(query.get("user_id") or query.get("user") or "").strip()
+        return self._ok(self.relationship_payload(rid, uid))
+
+    async def h_relationship_set(self, **_kw: Any):
+        """面板写关系：记住/忘记/改资料/采用或撤回理解，全部记审计。"""
+        payload = await self._api._json_body()
+        rid, err = self._role_from(payload)
+        if err:
+            return self._fail(err)
+        uid = _text(payload.get("user_id") or payload.get("user"), 128)
+        if not uid:
+            return self._fail("先填用户 ID")
+        core = self._core(rid)
+        if core is None:
+            return self._fail(f"角色 {rid} 没有活着的实例")
+        scope = getattr(core, "_scope", None)
+        if scope is None:
+            return self._fail("这个角色还没有作用域账本")
+        action = _text(payload.get("action"))
+        from .services import relationships
+        now = time.time()
+        getter = getattr(core, "now_epoch", None)
+        if callable(getter):
+            try:
+                now = float(getter())
+            except Exception:
+                pass
+        audit = {"role_id": rid, "user_id": uid, "action": action}
+        if action == "remember":
+            content = _text(payload.get("content"), 240)
+            if not content:
+                return self._fail("内容不能为空")
+            row = relationships.remember_by_user(scope, uid, content, now)
+            if row is None:
+                return self._fail("没记住：内容为空或账本不可写")
+            audit["memory_id"] = _text(row.get("id"), 64)
+        elif action == "forget":
+            selector = _text(payload.get("selector") or payload.get("id"), 64)
+            if not relationships.forget_memory(scope, uid, selector):
+                return self._fail("没找到这条理解")
+            audit["selector"] = selector
+        elif action == "profile":
+            field = _text(payload.get("field"), 32)
+            value = _text(payload.get("value"), 300)
+            out = relationships.set_profile_field(scope, uid, field, value)
+            if out is None:
+                return self._fail(f"不认识资料字段：{field}")
+            audit["field"] = field
+        elif action == "review":
+            mid = _text(payload.get("id"), 64)
+            state = _text(payload.get("state"))
+            if state not in ("proposed", "reviewed", "adopted", "retracted"):
+                return self._fail(f"不认识的状态：{state}")
+            if not relationships.review_memory(scope, uid, mid, state):
+                return self._fail("没找到这条理解")
+            audit["memory_id"] = mid
+            audit["state"] = state
+        else:
+            return self._fail(f"未知动作 {action}")
+        self._api._audit.note("relationship:" + action, audit, self._api._who())
+        return self._ok(self.relationship_payload(rid, uid))
 
     async def h_export(self, **_kw: Any):
         req = self._api._request()

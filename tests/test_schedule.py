@@ -59,6 +59,7 @@ def cfg(**overrides) -> HumanoidConfig:
     # 「生成 + 审查」这条链路本身，所以显式打开，别让默认值变化把被测对象改掉。
     return HumanoidConfig.from_raw(
         {"timezone_city": "北京", "schedule_change_chance": 0,
+         "schedule_free_planning": False,
          **overrides})
 
 
@@ -1241,6 +1242,7 @@ class ThrottleTest(unittest.IsolatedAsyncioTestCase):
             "llm_daily_call_budget": 1,
             "llm_idle_silence_minutes": 60,     # 静默开着：手动请求必须绕开它
             "schedule_min_interval_minutes": 60,
+            "schedule_free_planning": False,    # 测旧节流，关闭自由日程
         })
         gate = CallGate(lambda: conf)
         # 没人跟她说过话 → 静默与间隔都该拦

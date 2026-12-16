@@ -2181,7 +2181,7 @@ class HumanoidCore(Star):
     # 有使用者反馈这比早期版本难用——早期就是直接 `/状态`。
     #
     # 现在分成两层：
-    #   · **所有人能用的 9 个走顶层**，恢复成 `/你的状态`、`/查看日程`、`/拟人帮助`…
+    #   · **所有人能用的 10 个走顶层**，恢复成 `/你的状态`、`/查看日程`、`/拟人帮助`…
     #     不带任何前缀。
     #   · **管理员的 13 个留在「拟人」组里**（`/拟人 设置`），它们本来就不该随手可用，
     #     多一层前缀反而是好事。
@@ -2196,7 +2196,7 @@ class HumanoidCore(Star):
         改配置：时间 / 参照名称 / 诊断 / 设置 / 重载
         看角色：角色（列出所有身份档案，含面板「预置角色QQ」里预置的异机号）
         动数据：重置日程 / 日程打断 / 日程继续 / 重置状态 / 重置情绪 / 设置好感度 / 批量好感度 / 查看昵称 / 清除自动称呼
-        查状态不用前缀：/你的状态 /亲密状态 /好感度 /情绪详情 /情绪日志 /查看日程 /心事 /时间 /叫我 /拟人帮助
+        查状态不用前缀：/你的状态 /亲密状态 /好感度 /情绪详情 /情绪日志 /查看日程 /心事 /成长 /时间 /叫我 /拟人帮助
         """
 
     # 每条指令的参数都从 event.message_str 自己解析（支持中文空格与多词值）；签名里
@@ -4129,7 +4129,7 @@ class HumanoidCore(Star):
             return
         self._sibling_peer_by_umo[umo] = peer
         while len(self._sibling_peer_by_umo) > _SIBLING_PEER_CACHE_MAX:
-            # dict 保持插入顺序：先丢最久没更新的那个会话。
+            # dict 保持排列顺序：先丢最久没更新的那个会话。
             self._sibling_peer_by_umo.pop(next(iter(self._sibling_peer_by_umo)), None)
 
     def _umo_of(self, event: AstrMessageEvent) -> str:

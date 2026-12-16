@@ -494,7 +494,7 @@ class IntimateSceneLine(unittest.TestCase):
         self.assertEqual(core.prompt_builder._intimate_scene_line("u1"), "")
 
     def test_minor_persona_is_gated(self):
-        """场景进行中换人设：同意状态还在，但未成年/血缘人设不许看到场内数值。"""
+        """场景进行中换人设：同意状态还在，但低龄/血缘人设不许看到场内数值。"""
         core = _core(intimate_enabled=True, persona=MINOR)
         _mood(core)
         state = _in_scene(core)
@@ -528,7 +528,7 @@ class IntimateSceneLine(unittest.TestCase):
         core = _core(intimate_enabled=True)
         _mood(core)
         state = _in_scene(core)
-        # 78 是「临近\u9ad8\u6f6e」的阈值：到了这一档提示词才有话可说。
+        # 78 是「临近顶点」的阈值：到了这一档提示词才有话可说。
         state["desire_climax"] = self._climax(arousal=90.0)
         line = core.prompt_builder._intimate_scene_line("u1")
         self.assertTrue(line)

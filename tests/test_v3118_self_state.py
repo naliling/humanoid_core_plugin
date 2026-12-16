@@ -4,7 +4,7 @@
 
 * **整体心境**（`schedule_content.overall_mood`）：只看她自己的身体，给一个标签 +
   一句依据，不看任何一个人的好感；没到阈值就什么都不给。
-* **私事**（`schedule_content.PRIVATE_TERMS` / `ScheduleService.note_intimate`）：
+* **余韵**（`ScheduleService.note_intimate`）：
   亲密场景真的发生过才记一条，日程里不排、不写、不当素材；只在她自己的状态里留
   一句「身子还软着」。
 * **感知门**（`main._asks_about_self`）：她一直知道自己的日子，但每轮都报备就成了
@@ -51,28 +51,27 @@ FIXED_TODAY = "2026-08-22"
 FIXED_MOMENT = datetime(2026, 8, 22, 9, 0, tzinfo=TZ)
 
 
-class PrivateTermsTest(unittest.TestCase):
-    """私事不进日程：判得出来、候选里剔得掉、重写提示说得清。"""
+class ContentFilterTest(unittest.TestCase):
+    """日程内容硬准入：设备与含糊词判得出来、候选里剔得掉、重写提示说得清。"""
 
-    def test_private_terms_are_reported(self):
-        self.assertIn("私事:\u81ea\u6170", content_issues("半夜忍不住\u81ea\u6170了一回"))
-        self.assertIn("私事:\u505a\u7231", content_issues("两个人在床上\u505a\u7231"))
-        self.assertIn("私事:\u9ad8\u6f6e", content_issues("\u9ad8\u6f6e过后躺着缓了半天"))
+    def test_device_terms_are_reported(self):
+        self.assertIn("设备:手机", content_issues("半夜拿着手机刷了半天"))
+        self.assertIn("含糊:手边", content_issues("手边放着东西"))
 
-    def test_daily_intimacy_words_are_not_private(self):
-        """「抱」「亲」这种日常词不禁——禁的是明确的那类事。"""
+    def test_daily_words_are_not_flagged(self):
+        """「抱」「亲」这种日常词不禁。"""
         self.assertEqual(content_issues("抱了一会儿，又亲了一下额头"), [])
         self.assertEqual(content_issues("牵着她的手在院子里站了会儿"), [])
 
-    def test_fix_hint_says_it_is_private(self):
-        hint = fix_hint(content_issues("\u81ea\u6170了一回"))
-        self.assertIn("私事", hint)
-        self.assertIn("换一件别的事", hint)
+    def test_fix_hint_explains_the_issue(self):
+        hint = fix_hint(content_issues("拿着手机看消息"))
+        self.assertIn("手机", hint)
+        self.assertIn("换一件", hint)
 
-    def test_slate_drops_private_candidates(self):
+    def test_slate_drops_flagged_candidates(self):
         items = build_slate(
             [
-                {"event": "半夜忍不住\u81ea\u6170了一回", "location": "卧室", "minutes": 30},
+                {"event": "半夜拿着手机刷了半天", "location": "卧室", "minutes": 30},
                 {"event": "把被子抱出去晒", "location": "阳台", "minutes": 20},
             ]
         )
@@ -216,8 +215,9 @@ class IntimateLogTest(unittest.IsolatedAsyncioTestCase):
         service = self.build()
         service.note_intimate(FIXED_MOMENT.timestamp())
         line = service._intimate_rest_line(FIXED_MOMENT)
-        for word in ("\u81ea\u6170", "\u505a\u7231", "\u9ad8\u6f6e"):
-            self.assertNotIn(word, line)
+        self.assertTrue(line)
+        self.assertNotIn("私事", line)
+        self.assertNotIn("ccb", line)
 
 
 class PromptBlocksTest(unittest.TestCase):

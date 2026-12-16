@@ -37,7 +37,7 @@ TODAY = MOMENT.strftime("%Y-%m-%d")
 
 
 def cfg(**overrides) -> HumanoidConfig:
-    return HumanoidConfig.from_raw({"timezone_city": "北京", **overrides})
+    return HumanoidConfig.from_raw({"timezone_city": "北京", "schedule_free_planning": False, **overrides})
 
 
 def make_core(**conf) -> HumanoidCoreInstance:

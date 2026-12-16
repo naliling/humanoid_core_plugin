@@ -644,7 +644,7 @@ class MoodZeroValueTest(unittest.TestCase):
         service, store, _state, _clock = build_mood(cfg(ccb=True, ccb_affection_min=50))
         record = service.profile("u1")
         record["affection"] = 0.0
-        out, coerced = service._apply_intimacy_request(Delta(0.0, 0.0, 0.0), record, "我们\u505a\u7231吧")
+        out, coerced = service._apply_intimacy_request(Delta(0.0, 0.0, 0.0), record, "我们亲近吧")
         self.assertFalse(coerced)
         self.assertEqual(out.libido, 0.0, "好感 0 却按「已到门槛」白给亲近欲")
 
@@ -736,7 +736,7 @@ class MoodPeekProfileTest(unittest.TestCase):
 class CcbOccurrenceGuardTest(unittest.TestCase):
     def test_detect_occurrence_itself_unchanged(self):
         # 判定层不改：真正的事情仍然认得出；闸加在「记账/结算」入口
-        self.assertTrue(ccb.detect_occurrence("我们\u505a\u7231了"))
+        self.assertTrue(ccb.detect_occurrence("我们做过了"))
         self.assertFalse(ccb.detect_occurrence("你做了什么"))
 
     def test_plain_text_outside_scene_is_not_recorded(self):

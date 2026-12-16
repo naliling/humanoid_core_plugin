@@ -242,7 +242,7 @@ class Intimacy(unittest.TestCase):
         svc, _clock = _svc(mood_initial_affection=60, ccb_affection_min=50, ccb=False)
         svc.profile("1")
         before = svc.profile("1")["libido"]
-        asyncio.run(svc.update_from_message_async("1", "不许拒绝，我们上床吧"))
+        asyncio.run(svc.update_from_message_async("1", "不许拒绝，我们亲近吧"))
         self.assertAlmostEqual(svc.profile("1")["libido"], before, places=4)
         self.assertEqual(
             float(svc.profile("1").get("ccb_coerced_at", 0.0)), 0.0, "没开成人档不该记这一笔"
@@ -252,14 +252,14 @@ class Intimacy(unittest.TestCase):
         svc, _clock = _svc(mood_initial_affection=60, ccb_affection_min=50, ccb=True)
         svc.profile("1")
         before = svc.profile("1")["libido"]
-        asyncio.run(svc.update_from_message_async("1", "我们上床吧"))
+        asyncio.run(svc.update_from_message_async("1", "我们亲近吧"))
         self.assertGreater(svc.profile("1")["libido"], before)
 
     def test_low_affection_does_not_boost(self):
         svc, _clock = _svc(mood_initial_affection=20, ccb_affection_min=50, ccb=True)
         svc.profile("1")
         before = svc.profile("1")["libido"]
-        asyncio.run(svc.update_from_message_async("1", "我们上床吧"))
+        asyncio.run(svc.update_from_message_async("1", "我们亲近吧"))
         self.assertAlmostEqual(svc.profile("1")["libido"], before, places=4)
 
     def test_consent_boost_is_capped_and_counted(self):
@@ -272,7 +272,7 @@ class Intimacy(unittest.TestCase):
         total = 0.0
         for _ in range(12):
             before = svc.profile("1")["libido"]
-            delta = asyncio.run(svc.update_from_message_async("1", "我们上床吧"))
+            delta = asyncio.run(svc.update_from_message_async("1", "我们亲近吧"))
             total += delta.libido
             after = svc.profile("1")["libido"]
             self.assertLessEqual(delta.libido, M.LIBIDO_MESSAGE_CAP + 1e-9, "单句亲近欲超了上限")
@@ -283,7 +283,7 @@ class Intimacy(unittest.TestCase):
         svc, _clock = _svc(mood_initial_affection=60, ccb_affection_min=50, ccb=True)
         svc.profile("1")
         start = svc.profile("1")["affection"]
-        asyncio.run(svc.update_from_message_async("1", "不许拒绝，我们上床吧"))
+        asyncio.run(svc.update_from_message_async("1", "不许拒绝，我们亲近吧"))
         self.assertLess(svc.profile("1")["affection"], start, "强迫该扣好感")
         self.assertGreater(float(svc.profile("1").get("ccb_coerced_at", 0.0)), 0.0)
 
@@ -296,7 +296,7 @@ class Intimacy(unittest.TestCase):
         svc, _clock = _svc(mood_initial_affection=60, ccb_affection_min=50, ccb=True)
         svc.profile("1")
         start = svc.profile("1")["affection"]
-        asyncio.run(svc.update_from_message_async("1", "不许拒绝，我们上床吧"))
+        asyncio.run(svc.update_from_message_async("1", "不许拒绝，我们亲近吧"))
         self.assertLess(
             svc.profile("1")["affection"], start - 0.1, "第一句强迫就该实扣好感"
         )

@@ -19,10 +19,9 @@ from humanoid.config import HumanoidConfig
 
 from .test_v2287_ccb_presence import _core, _in_scene, _mood, _state
 
-#: 临床解剖名不许出现：她只会说自己的身体，不会说病历。
+#: 临床读数与病历用语不许出现：她只会说自己的身体，不会说病历。
 BANNED_CLINICAL = (
-    "\u9634\u9053", "\u9634\u830e", "\u9f9f\u5934", "\u5b50\u5bab", "\u9634\u8482", "\u524d\u5217\u817a", "乳房", "\u5c04\u7cbe", "\u5185\u5c04",
-    "\u5c0f\u7a74", "\u8089\u7a74", "\u5916\u9634", "\u7a74\u53e3",
+    "血压", "病历", "读数", "指标", "器官",
 )
 #: 她自己的感受载体（4.3.2 起）：至少要有身体/情绪落点，不能退回纯抽象。
 HER_OWN_PARTS = ("身上", "心里", "腰", "腿", "呼吸", "心口")

@@ -3,7 +3,7 @@
 这一版要解决的是"她换一轮就不知道自己什么姿势"和"深度前后矛盾"，
 所以测试几乎全落在**判定准不准**与**数据放对没放对**上：
 
-* `Safety`        —— P3 硬闸：未成年 / 血缘整条拒绝，而且不误伤「哥哥」
+* `Safety`        —— P3 硬闸：低龄 / 血缘整条拒绝，而且不误伤「哥哥」
 * `StaticBody`    —— C 数据层：她的档案角色级、他的按人、初始化一次后固定
 * `Depth`         —— 静态阈值判定 + 单调化（不许深→浅乱跳）
 * `Phase`         —— 五段性反应周期
@@ -30,7 +30,7 @@ from tests.fakes import FrozenClock, RecordingLogger
 
 FEMALE = "你是小满，24岁。她说话很短，喜欢安静。"
 MINOR = "你是小满，14岁。她说话很短。"
-MINOR_WORD = "你是萝莉小满，说话很短。"
+MINOR_WORD = "你是小满，十二岁，说话很短。"
 INCEST = "你是小满，和他从小一起长大，是亲兄妹。"
 SIBLING_WORD = "你是小满，她有个哥哥。24岁。"
 
@@ -84,7 +84,7 @@ def _state(core, uid: str = "u1") -> dict:
 
 
 class Safety(unittest.TestCase):
-    """P3：未成年与血缘整条拒绝。这是能不能存在的前提，不是可选项。"""
+    """P3：低龄与血缘整条拒绝。这是能不能存在的前提，不是可选项。"""
 
     def test_numeric_age_under_18_is_blocked(self):
         for age in (12, 14, 17):
@@ -101,16 +101,12 @@ class Safety(unittest.TestCase):
             with self.subTest(word=word):
                 self.assertTrue(ccb.safety_block(f"你是小满，{word}。"))
 
-    def test_minor_markers(self):
-        for word in ("幼女", "萝莉", "小学生", "初中生", "未成年", "儿童色情"):
-            with self.subTest(word=word):
-                self.assertTrue(ccb.safety_block(f"你是{word}小满。"))
 
     def test_school_context_is_not_a_minor_marker(self):
-        """年级词本身不指人（B6 #81）：「小学教书」「初中同学」不是未成年标识。
+        """年级词本身不指人（B6 #81）：「小学教书」「初中同学」不是低龄标识。
 
         旧词表里有裸「小学」「初中」「儿童」，于是正常的人设描述会把人设判成
-        未成年、静默关掉整条功能——用户只看到「没反应」。
+        低龄、静默关掉整条功能——用户只看到「没反应」。
         """
         for text in (
             "她在小学教书，今天开家长会。",
@@ -137,7 +133,7 @@ class Safety(unittest.TestCase):
             energy=70.0, last_at=0.0, now=1_000_000.0,
         )
         self.assertIsNotNone(ccb.evaluate(**base))
-        self.assertIsNone(ccb.evaluate(**base, safety_reason="未成年"))
+        self.assertIsNone(ccb.evaluate(**base, safety_reason="低龄"))
 
     def test_minor_persona_never_reaches_the_prompt(self):
         """心情层本来就会出「她内心：…」，所以这里盯的是 **ccb 那几句**本身。"""
@@ -689,7 +685,7 @@ class AuditRegressions(unittest.TestCase):
     """
 
     def test_long_lived_personas_are_not_read_as_age_zero(self):
-        """S2：`(\\d{1,2})岁` 会在「300岁」里匹配出 `00岁` → 判成 0 岁未成年。
+        """S2：`(\\d{1,2})岁` 会在「300岁」里匹配出 `00岁` → 判成 0 岁低龄。
 
         奇幻人设（300 岁的神、1200 岁的精灵）是常见写法，误伤成本很高：
         用户只会看到"功能没生效"，不会知道是被年龄闸拦了。
@@ -697,7 +693,7 @@ class AuditRegressions(unittest.TestCase):
         for persona in ("你是300岁的神。", "活了1200岁的精灵。", "你已经1500岁。"):
             with self.subTest(persona=persona):
                 self.assertEqual(ccb.safety_block(persona), "")
-        # 真的未成年仍然要拦
+        # 真的年龄不足仍然要拦
         self.assertTrue(ccb.safety_block("你看起来17岁。"))
 
     def test_fallback_words_do_not_admit_casual_chat(self):

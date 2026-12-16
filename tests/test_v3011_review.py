@@ -30,6 +30,7 @@ def cfg(**overrides) -> HumanoidConfig:
     # v3.1.28 起模型自审层已删；本文件只留闸门间隔、空档接续与固定段解析。
     return HumanoidConfig.from_raw(
         {"timezone_city": "北京", "schedule_change_chance": 0,
+         "schedule_free_planning": False,
          **overrides}
     )
 
