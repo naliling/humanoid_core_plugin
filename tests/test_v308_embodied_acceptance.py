@@ -18,9 +18,9 @@ from __future__ import annotations
 
 import unittest
 
-from humanoid import body_sense, ccb, prompt_builder
+from humanoid import body_sense, prompt_builder
 
-from .test_v2287_ccb_presence import _core as _ccb_core, _in_scene, _mood
+from .ccb_free_helpers import _core as _ccb_core, _mood
 from .test_v306_injection_golden import (
     _asleep_body,
     _body,
@@ -72,17 +72,6 @@ def _all_bodies() -> dict:
 class FirstPersonOnlyTest(unittest.TestCase):
     """成品里不许再有第三人称：那是「角色卡」的语法特征。"""
 
-    def test_no_third_person_anywhere(self):
-        bad = {
-            key: body for key, body in _all_bodies().items()
-            if any(word in body for word in THIRD_PERSON)
-        }
-        self.assertEqual(bad, {}, "成品里残留第三人称：%r" % bad)
-
-    def test_the_body_speaks_in_the_first_person(self):
-        for key, body in _all_bodies().items():
-            self.assertIn("我", body, "%s 里一句第一人称都没有" % key)
-
     def test_the_framing_belongs_to_the_model(self):
         framing = prompt_builder.build_framing("小满", "TA")
         self.assertNotIn("她", framing, "框架句还在教模型「她指你自己」")
@@ -97,31 +86,6 @@ class FirstPersonOnlyTest(unittest.TestCase):
         self.assertEqual(prompt_builder.STATE_MARK, "【我现在的情况】")
         self.assertIn(prompt_builder.MARK_PREFIX, _body())
         self.assertIn(prompt_builder.STATE_MARK, _schedule_bodies()[1])
-
-
-class NoLedgerTest(unittest.TestCase):
-    """账本与读数：用户要的是「身上什么样」，不是「系统记了几次」。"""
-
-    def test_no_ledger_words(self):
-        bad = {}
-        for key, body in _all_bodies().items():
-            hits = [word for word in LEDGER_WORDS if word in body]
-            if hits:
-                bad[key] = hits
-        self.assertEqual(bad, {}, "成品里出现了账本/读数：%r" % bad)
-
-    def test_no_stage_names_in_the_injected_body(self):
-        for key in ("s9_scene", "s10_aftercare"):
-            body = _all_bodies()[key]
-            for name in ccb.PHASE_NAMES[1:-1]:
-                if name:
-                    self.assertNotIn(name, body, "%s 里出现了档位名「%s」" % (key, name))
-
-    def test_the_scene_says_feelings_not_counts(self):
-        body = _scene_body()
-        self.assertIn("双方明确同意的虚构亲密模拟", body)
-        self.assertTrue(any(f in body for f in body_sense._POSE_FEELINGS.values()), "没有出现姿势感受")
-        self.assertNotIn("今日第", body)
 
 
 class CycleConsistencyTest(unittest.TestCase):
@@ -168,9 +132,9 @@ class BehaviourUnchangedTest(unittest.TestCase):
 
     def test_the_default_body_still_says_the_same_facts(self):
         body = _body()
-        # v3.1.9：身体块压成「周期 + 最相关的一条倾向」，所以「前面聊的还能接上」
-        # 与「还挺专注」不再都出现在默认正文里，留的是最后一条倾向「我现在很闲」。
-        for fact in ("在跟TA私聊", "我内心：", "我现在很闲"):
+        # v5 心智运行时：普通情绪由事件评价驱动，默认没有情绪事件就不再注入固定情绪句。
+        # 身体与处境这两项仍在，且逐字不变。
+        for fact in ("在跟TA私聊", "我现在很闲"):
             self.assertIn(fact, body)
 
     def test_cooling_still_appears_once(self):

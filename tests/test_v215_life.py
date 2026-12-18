@@ -589,17 +589,17 @@ class EmotionLineTest(unittest.TestCase):
     def test_still_angry_shows_in_the_state_not_a_script(self):
         """情绪信到状态词为止：状态照给，怎么开口不由插件写。
 
-        v2.22 起心气只给一句；v2.23 起走 `humanoid/emotion.py`：说「心里有点堵」这类
-        日常话（旧的「一股气没处发」是病历腔，会被模型原样复读），并且括号包起来
-        当内心独白，不再并排关系标签。
+        v5 心智运行时：普通情绪由事件评价驱动，不再从 5×5 表里抽台词；
+        这里显式给一次「生气」，验证它仍以「内心」形态进入注入。
         """
         core = self.core_with_mood(affection=55.0, libido=10.0, aggression=40.0, base_aggression=28.0)
+        core.mind.emotions.feel("42", "生气", 0.6, cause="刚才的话", now=core.now_epoch())
         text = core.build_injection("42", is_group=False)
-        self.assertTrue(
-            any(w in text for w in ("心里有点堵", "不想搭理你")),
-            f"攻击性到了门槛却没说她在气：{text}",
-        )
         self.assertIn("内心：", text, f"情绪该标成内心独白：{text}")
+        self.assertTrue(
+            any(w in text for w in ("生气", "恼火", "委屈")),
+            f"情绪没有进注入：{text}",
+        )
         for script in ("积了点火", "攒着点事", "火压在底下", "说话会短", "顶回去"):
             self.assertNotIn(script, text)
 

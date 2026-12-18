@@ -209,16 +209,3 @@ class AggressionZeroTest(unittest.TestCase):
         self.facade = CoreFacade(self.h.roles)
         self.core = self.h.core
 
-    def test_zero_aggression_survives_to_the_initiative_call(self):
-        self.core.scope.set_user("10001", "mood", {
-            "affection": 60.0, "libido": 30.0, "base_libido": 30.0, "aggression": 0,
-        })
-        seen = {}
-
-        def fake_initiative(**kwargs):
-            seen.update(kwargs)
-            return 0.0
-
-        with mock.patch("humanoid.ccb.initiative", fake_initiative):
-            out = self.facade._user(self.core, "bot1", "10001")
-        self.assertEqual(seen.get("aggression"), 0.0, out)

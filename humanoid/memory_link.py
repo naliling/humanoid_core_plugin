@@ -569,7 +569,7 @@ async def write_intimacy_event(
     except asyncio.TimeoutError:
         _note_failure(
             FAIL_TIMEOUT,
-            f"record_external_memory() 超过 {limit:g}s 未返回，已放弃本次亲密记忆写回",
+            f"record_external_memory() 超过 {limit:g}s 未返回，已放弃本次记忆写回",
         )
         return False
     except Exception as exc:

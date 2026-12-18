@@ -227,14 +227,14 @@ class InjectionFreedomTest(unittest.TestCase):
 
 
     def test_gap_is_an_experience_not_a_stopwatch(self):
-        """间隔两段：隔了多久 + TA离开前那句原话。都是事实，不带「要主动问起」。"""
+        """间隔只作为参数进事件账本与情绪，不再写成每轮注入的句子；离开前原话保留。"""
         core = self.core()
         core.behavior.add_event("42", {
             "type": "user_returned", "timestamp": time.time(), "importance": 0.7,
             "data": {"gap_seconds": 3 * 3600 + 12 * 60, "previous_message": "我先去开会"},
         })
         text = core.build_injection("42", is_group=False)
-        self.assertIn("3 小时 12 分", text)
+        self.assertNotIn("3 小时 12 分", text, "时间间隔不该再作为秒表读数注入")
         self.assertIn("我先去开会", text, "离开前原话是间隔实用性的另一半")
         self.assertNotIn("这是一次性的背景", text)
         for word in ("要主动", "问问他", "接上话头"):

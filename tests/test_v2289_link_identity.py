@@ -492,33 +492,6 @@ class FacadeUserBlockTest(unittest.TestCase):
     def _user(self, task: str = "proactive", uid: str = "10001"):
         return self.facade.brief("bot1", uid, task=task)["user"]
 
-    def test_user_block_fields_complete(self):
-        user = self._user()
-        self.assertEqual(set(user), USER_KEYS)
-        self.assertEqual(user["user_id"], "10001")
-        self.assertEqual(user["nickname"], "小灵")
-        self.assertEqual(user["nickname_source"], "user")
-        self.assertEqual(user["display_name"], "阿 哲")
-        self.assertEqual(user["call_name"], "小灵")
-        self.assertEqual(user["name_source"], "nickname")
-        self.assertEqual(user["affection"], 72.5)
-        self.assertEqual(user["base_affection"], 46.0)
-        self.assertEqual(user["affection_delta"], 26.5)
-        self.assertIsInstance(user["label"], str)
-        self.assertTrue(user["label"], "情绪标签不该是空串")
-        self.assertEqual(user["mood_tag"], "想被陪")
-        self.assertEqual(user["aggression"], 18.0)
-        self.assertEqual(user["libido"], 42.0)
-        self.assertIsInstance(user["attention"], dict)
-        self.assertEqual(set(user["attention"]), {"care", "focus", "spare"})
-        for axis in ("care", "focus", "spare"):
-            self.assertGreaterEqual(user["attention"][axis], 0.0)
-            self.assertLessEqual(user["attention"][axis], 1.0)
-        self.assertAlmostEqual(user["first_met"], self.now - 10 * 86400.0, places=1)
-        self.assertEqual(user["known_days"], 10)
-        self.assertAlmostEqual(user["last_interaction"], self.now - 3600.0, places=1)
-        self.assertIsInstance(user["intimacy"], dict)
-
     def test_missing_first_met_does_not_fall_back_to_last_interaction(self) -> None:
         state = self.core.scope.user_state("10001")
         state.pop("first_met", None)
@@ -619,41 +592,6 @@ class FacadeUserBlockTest(unittest.TestCase):
 
         facade = CoreFacade(_Roles([Broken()]))
         self.assertIsNone(facade.brief("bot1", "10001"))
-
-
-class FacadeIntimacyAuthorizationTest(unittest.TestCase):
-    """`user.intimacy` 直接复用 `facade.intimacy()`：want_line 的授权逻辑原样不动。"""
-
-    def _core(self, proactive: bool) -> HumanoidCoreInstance:
-        core = make_core(ccb=True, ccb_proactive=proactive)
-        from humanoid import ccb
-
-        core.mood.profile("10001")
-        now = core.now_epoch()
-        core.scope.user_state("10001").update({
-            "ccb_done_count": 2.0,
-            "ccb_satisfy": 70.0,
-            "ccb_last_at": now,
-            "ccb_stage": 1.0,
-            "ccb_day": float(ccb._day_index(now, core.clock.tz)),
-        })
-        return core
-
-    def test_want_line_off_by_default(self):
-        core = self._core(proactive=False)
-        facade = CoreFacade(_Roles([core]))
-        user = facade.brief("bot1", "10001", task="proactive")["user"]
-        self.assertEqual(user["intimacy"]["want_line"], "",
-                         "ccb_proactive 没开就不该给「她这会儿想不想」")
-        self.assertEqual(user["intimacy"]["done_count"], 2.0)
-
-    def test_want_line_only_when_authorized(self):
-        core = self._core(proactive=True)
-        facade = CoreFacade(_Roles([core]))
-        user = facade.brief("bot1", "10001", task="proactive")["user"]
-        self.assertTrue(user["intimacy"]["want_line"])
-        # 直接复用同一个出口：两边逐字段一致（门面不同接口不能各说各话）。
-        self.assertEqual(user["intimacy"], facade.intimacy("bot1", "10001"))
 
 
 # ────────────────────── 老数据：没有名字就绝不编 ──────────────────────

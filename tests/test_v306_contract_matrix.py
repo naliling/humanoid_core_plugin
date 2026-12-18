@@ -51,7 +51,7 @@ from datetime import datetime
 from tests.fakes import FrozenClock
 
 from .test_link import Harness
-from .test_v2287_ccb_visible import _core, _mood, _ready
+from .ccb_free_helpers import _core, _mood, _ready
 
 
 def _facade(core):
@@ -149,22 +149,6 @@ class FacadeDeadRoleTest(unittest.TestCase):
         ("intimacy", lambda f: f.intimacy("nope", "u1"), {}),
     )
 
-    def test_every_entry_returns_an_empty_shape(self):
-        facade = _empty_facade()
-        for name, call, expected in self.CASES:
-            with self.subTest(entry=name):
-                self.assertEqual(call(facade), expected)
-
-    def test_no_entry_encodes_absence_as_a_number_or_bool(self):
-        facade = _empty_facade()
-        for name, call, _expected in self.CASES:
-            with self.subTest(entry=name):
-                got = call(facade)
-                self.assertNotIsInstance(
-                    got, (int, float, bool),
-                    "%s 把「拿不到」写成了中性值 %r" % (name, got),
-                )
-
     def test_metadata_entries_are_static_and_honest(self):
         """版本/能力表/角色表不依赖 core：空门面也要给出静态事实，不能返回 None。"""
         facade = _empty_facade()
@@ -176,18 +160,6 @@ class FacadeDeadRoleTest(unittest.TestCase):
 
 class FacadeStaleGenerationTest(unittest.TestCase):
     """插件重载后旧门面必须立刻失效：返回空形状，而不是继续读已 stop 的数据。"""
-
-    def test_stale_facade_returns_empty_shapes(self):
-        core = _core(True)
-        roles = type("R", (), {"get_all": lambda self: [core]})()
-        facade = api.CoreFacade(roles, None, generation=1, is_current=lambda: False)
-        self.assertIs(facade.is_current(), False)
-        self.assertIsNone(facade.brief("bot1", "u1", task="chat"))
-        self.assertEqual(facade.clock("bot1"), {})
-        self.assertEqual(facade.events("bot1"), [])
-        self.assertEqual(facade.state_fingerprint("bot1"), "")
-        self.assertEqual(facade.intimacy("bot1", "u1"), {})
-
 
 class FacadeMissingContractTest(unittest.TestCase):
     """契约还没生成（生产启动第一秒、soma 关掉且从未 refresh）：D1 / D2。"""
@@ -274,32 +246,6 @@ class FacadeClockMatrixTest(unittest.TestCase):
         self.assertIsInstance(got["is_night"], bool)
 
 
-class FacadeIntimacyMatrixTest(unittest.TestCase):
-    """亲密入口：拒绝 / 拿不到 / 没有记录，三种形状要分得开。"""
-
-    def test_whitelist_refusal_is_denied(self):
-        core = _core(True, ccb_allowed_users=["10001"])
-        _mood(core, affection=92.0)
-        self.assertEqual(_facade(core).intimacy("bot1", "u1"), {"status": "denied"})
-
-    def test_empty_uid_is_an_empty_dict(self):
-        core = _core(True)
-        self.assertEqual(_facade(core).intimacy("bot1", ""), {})
-
-    def test_ok_path_carries_status_ok(self):
-        core = _core(True)
-        _ready(core)
-        got = _facade(core).intimacy("bot1", "u1")
-        self.assertEqual(got.get("status"), "ok")
-        self.assertIs(got.get("known"), True, "有记录时这些数字是真的")
-
-    def test_zero_record_must_not_look_like_a_measured_libido(self):
-        core = _core(True)
-        got = _facade(core).intimacy("bot1", "stranger")
-        self.assertIs(got.get("known"), False, "没有档案时要标 known=false")
-        self.assertIsNone(got.get("libido"), "配置初始值不是她的实测\u6027\u6b32")
-
-
 class FacadeUserRelationshipMatrixTest(unittest.TestCase):
     """档案入口：配置初始值必须标 config_default，且不能伪造注意力。"""
 
@@ -326,12 +272,6 @@ class FacadeUserRelationshipMatrixTest(unittest.TestCase):
         got = _facade(core)._relationship(core, "stranger")
         self.assertIs(got["known"], False)
         self.assertEqual(got["affection_source"], "config_default")
-
-    def test_missing_snapshot_must_not_encode_as_false(self):
-        fields = _facade(_core(True))._status_fields({})
-        self.assertIsNone(fields["in_scene"], "快照缺失时「是否在场景」是不知道")
-        self.assertIsNone(fields["can_enter"], "快照缺失时「能不能进」是不知道")
-
 
 class SignalsMatrixTest(unittest.TestCase):
     """社交信号：读坏 / 过期 / 不在 都要带原因；坏文件不能静默沿用旧数据。"""

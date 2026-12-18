@@ -91,20 +91,26 @@ SETTING_GROUPS: Tuple[Tuple[str, str, Tuple[str, ...], str], ...] = (
         "social",
         "社交与输入",
         ("social", "input", "sibling", "process", "show_", "last_", "goals", "decisions",
-         "experience", "llm_"),
+         "experience", "llm_", "mind"),
         "群聊里的社交电量、输入状态动画、兄弟 bot 互聊护栏。",
     ),
     (
         "self",
-        "自我模型与 CCB",
-        ("self", "ccb", "intimate", "master", "prompt", "inject"),
-        "她的自我认知注入与亲密场景模拟（CCB 默认关，开了才生效）。",
+        "自我模型与认主",
+        ("self", "master", "prompt", "inject"),
+        "她的自我认知注入与认主（默认关，开了才生效）。",
     ),
     (
         "weather",
         "天气与调试",
         ("weather", "debug"),
         "天气源与调试日志。",
+    ),
+    (
+        "learning",
+        "表达与学习",
+        ("jargon", "style", "reply_echo"),
+        "群黑话学习、表达偏好与回复避重：从真实聊天里学说法，采用后才生效。",
     ),
 )
 

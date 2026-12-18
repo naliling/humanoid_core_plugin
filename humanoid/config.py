@@ -35,8 +35,6 @@ INT_SETTING_RANGES: dict[str, tuple[int, int]] = {
 
 INJECT_MODES = ("medium", "full", "mood_only")
 ENVIRONMENT_MODES = ("both", "private", "group")
-CCB_LEAD_MODES = ("auto", "her", "him")
-INTIMATE_PACES = ("slow", "normal", "fast", "instant")
 CYCLE_STYLES = ("default", "simple")
 LAST_INTERACTION_MODES = ("simple", "with_last_msg")
 
@@ -270,7 +268,6 @@ class HumanoidConfig:
     # 均衡参考偏好：会作为「仅供参考」的偏好递给模型，与人设和身体状态一起权衡，
     # 不是必须服从的指令。
     # ↓ 面板最后一项。默认关。
-    ccb: bool = False
     schedule_prompt_extra: str = "劳逸结合，有动有静，节奏均衡。"
     # 生成日程时人设最多注入多少字。
     #
@@ -322,6 +319,8 @@ class HumanoidConfig:
     input_state_max_frames: int = 60
 
     inject_activity_context: str = "medium"
+    # 心智运行时：事件生命周期、动态情绪与话题账本接管普通注入。
+    mind_runtime_enabled: bool = True
 
     # 叙事心理层的四个剂量旋钮（v3.1.53）：以前硬编码在 psyche.py、不进配置，
     # 用户想让「她多惦记、多开口」都改不了。现在面板可调，默认值保持原来的克制。
@@ -371,91 +370,8 @@ class HumanoidConfig:
     mood_provider_name: str = ""
     mood_sensitivity: int = 60
     mood_decay_hours: float = 6.0
-    # 为什么改默认（3.1.0）：35 落在 ccb_affection_min（50）之下 15 分，新用户
-    # 起步就够不到「想更进一步」的门槛，报告 P1-5 说的「默认值互相矛盾」就是这一处。
-    # 55 比 50 高 5 分，delta_cap=2 时三条消息就能越过门槛，既够得到又不会一上来就满。
+    # 初始好感默认 55：比中性起点略高，既够得到亲近也不会上来就满。
     mood_initial_affection: int = 55
-    # 4.2.0：亲近欲从「五道参数全中」改成连续状态——能不能开始只看亲近欲这一条，
-    # 好感不再参与准入，只决定走到哪一档、她多主动。libido_rise / affection_rise
-    # 两个旧门槛保留字段（旧配置还能读），但已不参与判定；默认归零免得误导。
-    ccb_libido_min: float = 30.0
-    ccb_libido_rise: float = 0.0
-    ccb_affection_min: float = 50.0
-    ccb_affection_rise: float = 8.0
-    ccb_affection_deep: float = 75.0
-    # P1：她的身体唤醒（soma.arousal）参与「她有多想」。
-    # 关掉**只去掉身体那一项**（等价于恒按 arousal=50 算），主动度里另外三项
-    # （亲近欲涨幅 / 有没有在生气 / 关系档位）照常参与——这一点别写成
-    # 「关掉 = 回到旧版」，第四档仍然可能开。
-    ccb_use_arousal: bool = True
-    # P1：允许她主动开口（社交层按 `CoreFacade.intimacy()` 派由头）。
-    # 默认关：没装 autonomous_social 的部署不该因为升级多出一个出口。
-    ccb_proactive: bool = False
-    # (C 数据层）：**静态**身体档案。初始化一次就固定，之后改面板不会动
-    # 已经定下的值——用户明确要的「不管多久以后」。
-    #
-    # 深度上限是**阈值**，不是"此刻有多深"：每轮只被比较一次，不参与计算。
-    # 他的长度是**每个用户各一份**，这里给的是第一次的初值。
-    ccb_body_depth_cap_cm: float = 14.0
-    ccb_body_sensitivity: int = 60
-    # 必须大于 ccb_body_depth_cap_cm（默认 14），否则「过深」这一档在出厂配置下
-    # 永远触发不到：13 <= 14，判定过深的那个比较恒假。
-    ccb_partner_length_cm: float = 15.0
-    # (B 表现层）：场景内要不要多给那段姿势/位置/深度/阶段。
-    # 关掉就退回纯单行注入，与 2.28.6 完全一致。
-    ccb_scene_detail: bool = True
-    # 每轮都把「她欲望在什么位置 / 在不在亲密场景里 / 余韵还剩多久」写进上下文。
-    # 关掉就回到旧版：只有真的触发时才有那一句（模型看不到"有点想但还没到"）。
-    ccb_presence: bool = True
-    # v3.1.66：CCB 的准入由她自己那一侧（SelfModel.private_life）接管。
-    # 关掉 = 回到 3.1.65 的固定数值门槛（好感 50 / 欲望 38 那种），行为与旧版一致。
-    ccb_use_self_model: bool = True
-    # 她的意愿下限：readiness 低于这个数就是「这会儿没那个心思」。
-    # 这是她自己那侧的尺度，不是好感门——同一个好感，她今天想不想由今天的状态决定。
-    ccb_self_model_floor: float = 0.30
-    # 面板手动指定物种/身体结构（如「小马宝莉」「半人马+触手」）。
-    # 空 = 自动按人设识别；人设没写清楚时才需要填。
-    ccb_species: str = ""
-    # 面板手动指定**身体类型**（v3.1.38）：human / hoof / paw / scale。
-    # 空 = 由物种自动推断。填了就压过自动判定——「她是兽人，但有手」这种靠词表
-    # 猜不准的，用户自己一句话就定了，比继续扩词表可靠。
-    ccb_body: str = ""
-    # 这一场她想不想主导：auto（按人设+动作比例）/ her（强制主动措辞）/ him（被动）。
-    # 只改注入措辞，不强制模型行为——写清楚，免得用户以为拨了就一定主动。
-    ccb_lead: str = "auto"
-    # (D）：到顶之后的余韵窗（分钟）。0 = 到顶就什么都不剩。
-    ccb_aftercare_minutes: int = 120
-    # 
-    # 谁说的 / 命中哪个词 / 判成什么 / 原文前 40 字。
-    # 这是"判断好不好"唯一能验证的办法——不打开就不知道命中率有多低。
-    ccb_scene_log_debug: bool = False
-    # 。0 = 不回落。
-    #
-    # 不回落的话，亲近欲（ccb 的主门槛）只涨不退，等于每做一次都给下一次续火。
-    # 只动 libido，不动好感——好感是长线评价，不该被一次性事件拉下来。
-    ccb_refractory_libido: float = 12.0
-    # 亲密功能只对这些 QQ 开放（空 = 不设限，与旧行为一致；写 "*" 也等于不设限）。
-    # 好感门槛只回答「关系够不够近」，不回答「这个人该不该看到这一段」；
-    # 名单补的是后者：朋友养到 50 好感就自动解锁，还得在状态页看见亲近欲和
-    # 差值，是件很难解释的事。
-    ccb_allowed_users: tuple[str, ...] = ()
-
-    # ── 场内亲密推进（源自 astrbot_plugin_fish_heart v0.5.8，MIT, © 2026 LLL / Vivy33）──
-    #
-    # 与 ccb 的分工：ccb 判「能不能、允不允许、到哪一档」，这一层判「场上现在多热、
-    # 谁先到、还有多少力气、哪几处是软肋」。默认关：它必须 ccb 同时开着才有意义
-    # （桥接层第一道闸就是 ccb 的同意状态），单独打开什么都不会发生。
-    intimate_enabled: bool = False
-    # 场内节奏：slow 慢热 / normal 适中 / fast 偏快 / instant 一触即达。
-    intimate_pace: str = "normal"
-    # 亲密偏好池：23 项（13 触碰 / 10 语气），按人自动抽定 2+2。
-    # 关掉 = 只有兴奋度与体力，没有软肋层。
-    intimate_traits_enabled: bool = True
-    # 人格级偏好指定（如「触碰:耳垂,锁骨；语气:撒娇」）。空 = 自动抽定。
-    intimate_traits_spec: str = ""
-    # 是否允许选 instant 档。关掉时配置填了 instant 也按 normal 走：
-    # 那一档的体验强度与其它三档不在同一量级，值得一个单独的确认动作。
-    intimate_pace_instant: bool = False
     # ── 认主（源自 astrbot_plugin_master_aware v4.6.0，MIT, © 2026 大肥鱼）──
     #
     # 模型看不到发送者 QQ，人设里写「主人是 xxx」只让它知道存在一个主人，
@@ -659,6 +575,20 @@ class HumanoidConfig:
     # 「问候时机」）；关：问候卡不出现，证据卡回到 v3.1.5 的样子。
     greeting_opportunity_enabled: bool = True
 
+    # v5.1.0（市场版 4.5.0）：群黑话学习与表达偏好（参考 self_learning / novira）
+    jargon_enabled: bool = True
+    jargon_min_occurrences: int = 4
+    jargon_min_users: int = 2
+    jargon_max_inject: int = 3
+    jargon_daily_limit: int = 6
+    jargon_llm_timeout_seconds: int = 30
+    jargon_provider_name: str = ""
+    jargon_fallback_provider_name: str = ""
+    jargon_allow_global_fallback: bool = True
+    style_learning_enabled: bool = True
+    style_max_inject: int = 5
+    reply_echo_enabled: bool = True
+
     @classmethod
     def from_raw(cls, raw: Mapping[str, Any] | None) -> HumanoidConfig:
         src: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
@@ -775,6 +705,7 @@ class HumanoidConfig:
             input_state_min_interval_seconds=f("input_state_min_interval_seconds", 0.1, 10.0),
             input_state_max_frames=i("input_state_max_frames", 5, 500),
             inject_activity_context=c("inject_activity_context", INJECT_MODES),
+            mind_runtime_enabled=b("mind_runtime_enabled"),
 
             psyche_rumination_threshold=f("psyche_rumination_threshold", 0.0, 1.0),
             psyche_inject_max_lines=i("psyche_inject_max_lines", 1, 10),
@@ -811,32 +742,6 @@ class HumanoidConfig:
             mood_sensitivity=i("mood_sensitivity", 1, 100),
             mood_decay_hours=f("mood_decay_hours", 0.1, 720.0),
             mood_initial_affection=i("mood_initial_affection", 0, 100),
-            ccb_libido_min=f_warn("ccb_libido_min", 0.0, 50.0),
-            ccb_libido_rise=f_warn("ccb_libido_rise", 0.0, 20.0),
-            ccb_affection_min=f_warn("ccb_affection_min", 0.0, 100.0),
-            ccb_affection_rise=f_warn("ccb_affection_rise", 0.0, 50.0),
-            ccb_affection_deep=f_warn("ccb_affection_deep", 0.0, 100.0),
-            ccb_use_arousal=b("ccb_use_arousal"),
-            ccb_proactive=b("ccb_proactive"),
-            ccb_body_depth_cap_cm=f("ccb_body_depth_cap_cm", 1.0, 18.0),
-            ccb_body_sensitivity=i("ccb_body_sensitivity", 0, 100),
-            ccb_partner_length_cm=f("ccb_partner_length_cm", 0.0, 30.0),
-            ccb_scene_detail=b("ccb_scene_detail"),
-            ccb_presence=b("ccb_presence"),
-            ccb_use_self_model=b("ccb_use_self_model"),
-            ccb_self_model_floor=f("ccb_self_model_floor", 0.0, 1.0),
-            ccb_species=s_opt("ccb_species"),
-            ccb_body=s_opt("ccb_body"),
-            ccb_lead=c("ccb_lead", CCB_LEAD_MODES),
-            ccb_aftercare_minutes=i("ccb_aftercare_minutes", 0, 720),
-            ccb_scene_log_debug=b("ccb_scene_log_debug"),
-            ccb_refractory_libido=f("ccb_refractory_libido", 0.0, 30.0),
-        ccb_allowed_users=_as_str_tuple(pick("ccb_allowed_users")),
-            intimate_enabled=b("intimate_enabled"),
-            intimate_pace=c("intimate_pace", INTIMATE_PACES),
-            intimate_traits_enabled=b("intimate_traits_enabled"),
-            intimate_traits_spec=s_opt("intimate_traits_spec"),
-            intimate_pace_instant=b("intimate_pace_instant"),
             # ── 认主 ──
             master_enabled=b("master_enabled"),
             master_qq=_as_str_tuple(pick("master_qq")),
@@ -881,8 +786,6 @@ class HumanoidConfig:
             mood_use_llm_for_delta=b("mood_use_llm_for_delta"),
             mood_provider_cooldown_minutes=i("mood_provider_cooldown_minutes", 0, 1440),
             # 必须走 b()：`bool(src.get(...))` 让任何非空字符串都为真，
-            # 手改 JSON 写成 "false"/"0" 会把 ccb 开关**意外打开**。
-            ccb=b("ccb"),
             mood_llm_interval_messages=i("mood_llm_interval_messages", 1, 100),
             mood_group_llm_interval_messages=i("mood_group_llm_interval_messages", 1, 200),
             mood_llm_batch_max=i("mood_llm_batch_max", 1, 30),
@@ -937,6 +840,19 @@ class HumanoidConfig:
             # v3.1.5：注入侧证据卡总开关（默认开，关掉整块不出现）。
             opportunity_evidence_enabled=b("opportunity_evidence_enabled"),
         greeting_opportunity_enabled=b("greeting_opportunity_enabled"),
+            # v5.1.0：群黑话学习与表达偏好
+            jargon_enabled=b("jargon_enabled"),
+            jargon_min_occurrences=i("jargon_min_occurrences", 2, 100),
+            jargon_min_users=i("jargon_min_users", 1, 50),
+            jargon_max_inject=i("jargon_max_inject", 1, 10),
+            jargon_daily_limit=i("jargon_daily_limit", 0, 100),
+            jargon_llm_timeout_seconds=i("jargon_llm_timeout_seconds", 5, 120),
+            jargon_provider_name=s_opt("jargon_provider_name"),
+            jargon_fallback_provider_name=s_opt("jargon_fallback_provider_name"),
+            jargon_allow_global_fallback=b("jargon_allow_global_fallback"),
+            style_learning_enabled=b("style_learning_enabled"),
+            style_max_inject=i("style_max_inject", 1, 20),
+            reply_echo_enabled=b("reply_echo_enabled"),
         )
         if cfg.night_mode_enabled and cfg.night_start_hour == cfg.night_end_hour:
             # 起止相同 = 窗口长度 0 = **没有夜里**（不是「全天算夜里」）：睡眠债不再累积、
@@ -1145,7 +1061,7 @@ LEGACY_SCHEDULE_PROMPT_EXTRA = "休闲日常，愉快的生活。"
 # v2.27.2 之前的初始好感默认值。46 起步偏亲（叠加当时的单句 2 分收益，“几个指令”就能起两度）；
 # 改成中性起点 35。
 LEGACY_MOOD_INITIAL_AFFECTION = 46
-# v3.1.0 又把初始好感从 35 提到 55：35 比插件自己的亲密门槛（`ccb_affection_min`
+# v3.1.0 又把初始好感从 35 提到 55：35 起步偏低。但 AstrBot 只补缺不覆盖，老用户的 35 会
 # =50）还低 15 分，新用户起步就够不到。但 AstrBot 只补缺不覆盖，老用户的 35 会
 # 一直留着；而 46 被归进「用户合法选择」只提醒不改，35 更没机会动。实测线上就是
 # 停在 35：4127 个用户里 4086 个从没有过情绪档案，有档案的也普遍卡在 35 附近。
@@ -1283,7 +1199,6 @@ def plan_default_migrations(
         )
 
     # 35 是「中性起点」时代的默认值，只在 v2.27.2→v3.1.0 之间作为出厂值存在过，
-    # 而它低于插件自己的亲密门槛，等于新用户起步就够不到功能。这一类能判定是
     # 旧默认（不是推荐值），按可判定类迁移。
     if (
         "mood_initial_affection" not in skip
@@ -1293,8 +1208,7 @@ def plan_default_migrations(
     ):
         changes["mood_initial_affection"] = DEFAULTS.mood_initial_affection
         logger.info(
-            "mood_initial_affection 仍是旧默认值 35（低于亲密门槛 %r）：已迁移为新默认 %r",
-            getattr(DEFAULTS, "ccb_affection_min", None),
+            "mood_initial_affection 仍是旧默认值 35：已迁移为新默认 %r",
             changes["mood_initial_affection"],
         )
 

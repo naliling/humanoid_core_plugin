@@ -683,7 +683,7 @@ def _species_name(species: Any) -> str:
 def _species_body(species: Any) -> str:
     """物种参数 → 措辞用的身体类型（dict 会连 traits 一起看）。
 
-    v3.1.38：dict 走 `profile_body`——面板手填的 `ccb_body`、识别层给半龙人/人鱼/
+    v3.1.38：dict 走 `profile_body`——面板手填的身体类型、识别层给半龙人/人鱼/
     兽人这类人形兽类钉的 `body` 都在档案里，直接看 kind+traits 会漏掉它们。
     """
     if isinstance(species, Mapping):

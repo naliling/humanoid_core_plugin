@@ -18,7 +18,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from humanoid import ccb
 from humanoid.config import HumanoidConfig
 from humanoid.services import mood as M
 from humanoid.services.mood import MoodService
@@ -90,39 +89,6 @@ class BaseSyncTest(unittest.TestCase):
         self.assertEqual(record["base_aggression"], float(conf.mood_initial_aggression))
         self.assertEqual(record["base_sync_v"], M.BASE_SYNC_VERSION)
 
-    def test_legacy_user_can_enter_the_ccb_scene_after_reanchor(self):
-        svc, _, _ = self.build(dict(LEGACY))
-        record = svc.profile(UID)
-        kw = dict(
-            enabled=True,
-            is_group=False,
-            persona_prompt=FEMALE,
-            affection=record["affection"],
-            base_affection=record["base_affection"],
-            libido=record["libido"],
-            base_libido=record["base_libido"],
-            energy=90.0,
-            last_at=0.0,
-            now=1_000_000.0,
-        )
-        self.assertIsNotNone(
-            ccb.evaluate(**kw), "重锚之后涨幅 13.9 点，不该再被「涨得不够」挡住"
-        )
-        stale = dict(kw, base_libido=41.8)
-        self.assertIsNotNone(
-            ccb.evaluate(**stale),
-            "4.2.0 起好感涨幅不再是闸门：只要她过了绝对线，就会想",
-        )
-
-
-class LibidoGainTest(unittest.TestCase):
-    def build(self, **over):
-        conf = cfg(**over)
-        store = ScopeStore(Path(tempfile.mkdtemp()) / "s.json")
-        store.load("2026-01-01", conf.cycle_length)
-        svc = MoodService(store.scope, lambda: conf, None, time_source=lambda: 1_000_000.0)
-        return svc, store, conf
-
     def test_single_message_libido_cap_is_raised_but_finite(self):
         svc, _, _ = self.build()
         record = svc.profile("42")
@@ -139,11 +105,3 @@ class LibidoGainTest(unittest.TestCase):
             total += out.libido
         self.assertAlmostEqual(total, M.DAILY_LIBIDO_GAIN_CAP)
         self.assertGreater(M.DAILY_LIBIDO_GAIN_CAP, 4.5, "亲近欲日额度没抬")
-
-    def test_ccb_reach_mirrors_the_daily_budget(self):
-        self.assertEqual(ccb.LIBIDO_DAILY_REACH, M.DAILY_LIBIDO_GAIN_CAP)
-        self.assertAlmostEqual(ccb.reachable_libido_min(38.0, 30.0), 36.0)
-
-
-if __name__ == "__main__":
-    unittest.main()

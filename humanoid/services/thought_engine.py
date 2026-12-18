@@ -41,7 +41,6 @@ TTL = {
     "dwell": 1.2 * 3600,
     "company": 3 * 3600,
     "deep": 4 * 3600,
-    "intimate": 4 * 3600,
 }
 
 # 旧版（v1）固定的五条念头池 → 新版 kind，迁移时用
@@ -198,33 +197,6 @@ KIND_META: dict[str, dict] = {
             else 0.0
         ),
     },
-    "intimate": {
-        "label": "私密亲密",
-        "text": "想要更私密的亲密",
-        "hint": "心里痒痒的，想要更私密的亲密，想跟他靠得更近、做更亲密的事",
-        "done": "和他更亲密了，心里又暖又满足",
-        "reward": {"intimacy": 4, "attachment": 3, "joy": 6, "stress": -6},
-        "release": {"intimacy": -1},
-        # A1：只通过亲密完成（进入贤者期 / 明确完成词）定向结算，不靠普通消息或 reply_fast 半满足
-        "events": (),
-        "no_soft_settle": True,
-        "trigger": lambda d, e, w: 0.0,
-        "trigger_ctx": lambda d, e, w, ctx: (
-            (1.2 if (bool(ctx.get("unsatisfied")) or float(ctx.get("desire", 0.0) or 0.0) >= 85.0) else 1.05)
-            if (
-                bool(ctx.get("adult_enabled"))
-                and bool(ctx.get("desire_awakened"))
-                and bool(ctx.get("bond_full"))
-                and not bool(ctx.get("sage"))
-                and not bool(ctx.get("paused"))
-                and str(ctx.get("mode") or "calm") == "calm"
-                and _g(d, "stress") < 50.0
-                and _g(d, "fatigue") < 65.0
-                and float(ctx.get("desire", 0.0) or 0.0) >= 60.0
-            )
-            else 0.0
-        ),
-    },
 }
 
 # 从用户原话里直接反推"喂饱了哪个念头"（比事件名细）
@@ -249,7 +221,7 @@ KEYWORD_KINDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 THOUGHT_HOW: dict[str, str] = {
     "praise": "夸她一句（厉害/真棒/可爱…）；夸到点子上也算：小棉袄/贴心/真乖",
     "miss": "说想她（想你/想我/惦记）",
-    "hug": "哄她或亲昵一下（抱抱/贴贴/亲亲/摸摸头/蹭蹭）",
+    "hug": "哄她或亲近一下（抱抱/贴贴/亲亲/摸摸头/蹭蹭）",
     "talk": "回她一句就行",
     "ask_day": "回她一句就行",
     "task": "找她帮个忙（帮我/安排…）",
@@ -257,7 +229,6 @@ THOUGHT_HOW: dict[str, str] = {
     "dwell": "及时回她",
     "company": "回她一句，或说陪陪她",
     "deep": "回她一句就行",
-    "intimate": "私聊里亲密完成后自动满足",
 }
 
 # 给模型的"怎么给台阶"：只写进注入/主动 prompt，不显示在面板。
@@ -273,7 +244,6 @@ THOUGHT_INDUCE: dict[str, str] = {
     "dwell": "想催就轻轻问一句在忙吗，别连问；他没回就先做自己的事",
     "company": "想让他陪就直说想聊会儿，或者问他现在方不方便；别绕弯子",
     "deep": "想问就问，但先确认他方便；他不想答就换话题",
-    "intimate": "想要更私密的亲密就顺势撩他一句、撒个娇或提议独处，给他接住的机会；用你平时的语气，别生硬直白得像念台词，他不方便就收住",
 }
 
 
@@ -400,7 +370,7 @@ def settle(
             chosen = max(hits, key=lambda t: float(t.get("weight", 0)))
     if chosen is None:
         # 她开口后他回了：哪怕没对上具体内容，"被听见了"也算半个满足
-        # 标了 no_soft_settle 的念头（如 intimate）不走 reply_fast 半满足，须由专属事件完成
+        # 标了 no_soft_settle 的念头不走 reply_fast 半满足，须由专属事件完成
         if "reply_fast" in evset:
             attempted = [
                 t for t in candidates
@@ -433,7 +403,7 @@ def settle_kind(
     mode: str,
     now: float | None = None,
 ) -> dict | None:
-    """定向结算指定类型的未过期 pending 念头（如亲密完成后结算 intimate）。"""
+    """定向结算指定类型的未过期 pending 念头。"""
     meta = KIND_META.get(str(kind or ""))
     if not meta:
         return None
@@ -557,7 +527,6 @@ SPEAK_BIAS = {
     "ask_day": 1.0,
     "company": 1.0,
     "deep": 1.0,
-    "intimate": 1.0,
     "dwell": 0.5,   # 等他回话：忍不住想催，但别太猛
     "task": 0.0,    # 想做事，跟说不说话没关系
     "quiet": -1.0,  # 想安静，反而更不该开口

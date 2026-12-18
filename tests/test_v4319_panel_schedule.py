@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+import unittest.mock
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -36,6 +37,16 @@ class PanelRelationshipPayloadTest(unittest.TestCase):
     def test_retracted_memory_disappears_from_panel(self):
         scope = _scope()
         row = rel.remember_by_user(scope, "u1", "明天要面试", now=100.0)
+        self.assertTrue(rel.forget_memory(scope, "u1", row["id"][:6]))
+        data = rel.panel_payload(scope, "u1", now=100.0)
+        self.assertFalse(any(m["text"] == "明天要面试" for m in data["memories"]))
+
+    def test_digit_only_id_prefix_is_not_treated_as_list_index(self):
+        scope = _scope()
+        with unittest.mock.patch.object(
+            rel.uuid, "uuid4", return_value=SimpleNamespace(hex="123456abcdef")
+        ):
+            row = rel.remember_by_user(scope, "u1", "明天要面试", now=100.0)
         self.assertTrue(rel.forget_memory(scope, "u1", row["id"][:6]))
         data = rel.panel_payload(scope, "u1", now=100.0)
         self.assertFalse(any(m["text"] == "明天要面试" for m in data["memories"]))

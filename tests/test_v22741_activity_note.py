@@ -220,14 +220,6 @@ class RelationStageGrowthNoteTest(unittest.TestCase):
         core.clock = None
         return main_module._state_note(core, "u1", is_group=is_group, said="早安")
 
-    def test_each_stage_has_distinct_optional_guidance(self):
-        notes = [self._note(stage, False) for stage in range(4)]
-        self.assertEqual(len(set(notes)), 4)
-        self.assertTrue(all("关系互动参考（可选）" in note for note in notes))
-        self.assertIn("共同话题", notes[2])
-        self.assertIn("不推定亲密同意", notes[3])
-        self.assertNotIn("固定台词", "".join(notes))
-
     def test_group_state_note_does_not_include_personal_growth_guidance(self):
         note = self._note(2, True)
         self.assertIn("不用绕弯子", note)

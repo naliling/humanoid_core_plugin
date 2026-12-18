@@ -924,7 +924,12 @@
       "mood_only"
     ]
   },
-
+  "mind_runtime_enabled": {
+    "description": "启用动态心智运行时",
+    "hint": "开启后事件有生命周期、情绪按评价与时间演化、同一话题说过一次就退役；间隔不再写成每轮注入的句子。关闭则退回旧的情绪查表与间隔注入。",
+    "type": "bool",
+    "default": true
+  },
   "psyche_rumination_threshold": {
     "description": "心事浮出阈值",
     "hint": "心事显著性超过这个值才会浮上来影响发言，默认 0.55。调低=她更爱惦记、更容易提起；调高=更安静克制",
@@ -1221,7 +1226,7 @@
   },
   "mood_enabled": {
     "description": "情绪模拟",
-    "hint": "开：对每个人各自积累好感度/亲近欲/攻击性，说话热冷有差别；关：对谁都是一个样",
+    "hint": "开：对每个人各自积累好感度/亲近/攻击性，说话热冷有差别；关：对谁都是一个样",
     "type": "bool",
     "default": true
   },
@@ -1243,7 +1248,7 @@
   },
   "mood_initial_affection": {
     "description": "【进阶】初始好感",
-    "hint": "新用户的好感初始值（55 是中性起点：比 ccb 门槛 50 高 5 分，处几天就能够到，又不会一上来就满；关系仍靠相处慢慢长）",
+    "hint": "新用户的好感初始值（默认 55：略高于中性起点，关系仍靠相处慢慢长）",
     "type": "int",
     "default": 55,
     "minimum": 0,
@@ -1304,8 +1309,8 @@
     }
   },
   "mood_initial_libido": {
-    "description": "【进阶】初始亲近欲",
-    "hint": "新用户的亲近欲初始值",
+    "description": "【进阶】初始亲近",
+    "hint": "新用户的亲近初始值",
     "type": "int",
     "default": 34,
     "minimum": 0,
@@ -1809,7 +1814,7 @@
   },
   "mood_log_threshold_libido": {
     "description": "【进阶】亲近记录阈值",
-    "hint": "同上，管亲近欲维度。生效值 = min(你填的, 内置上限 0.5)，填 0 视同没填（仍用 0.5）：填更小更频繁、填更大无效。",
+    "hint": "同上，管亲近维度。生效值 = min(你填的, 内置上限 0.5)，填 0 视同没填（仍用 0.5）：填更小更频繁、填更大无效。",
     "type": "float",
     "default": 0.5,
     "minimum": 0,
@@ -1840,62 +1845,6 @@
     "condition": {
       "mood_enabled": true,
       "mood_log_enabled": true
-    },
-    "collapsed": true
-  },
-  "intimate_enabled": {
-    "description": "场内亲密推进（兴奋度/先后/体力）",
-    "hint": "开启后场景内会累积兴奋度、判定谁先到、消耗场内体力，并按亲密偏好作出反应。必须在「亲密场景模拟（ccb）」开启时才有意义：它读的是 ccb 的同意状态，ccb 没开就什么都不会发生。默认关闭。",
-    "type": "bool",
-    "default": false,
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "intimate_pace": {
-    "description": "场内节奏",
-    "hint": "slow 慢热 / normal 适中 / fast 偏快。选 instant 需同时打开下面的「允许一触即达档」，否则按 normal 走。",
-    "type": "string",
-    "default": "normal",
-    "options": [
-      "slow",
-      "normal",
-      "fast",
-      "instant"
-    ],
-    "condition": {
-      "intimate_enabled": true
-    },
-    "collapsed": true
-  },
-  "intimate_pace_instant": {
-    "description": "允许一触即达档",
-    "hint": "instant 档下任一真实触碰即可一轮到达，且免受场内体力封顶、可无限连潮。体验强度与其它三档不在同一量级，所以单独确认一次。",
-    "type": "bool",
-    "default": false,
-    "condition": {
-      "intimate_enabled": true
-    },
-    "collapsed": true
-  },
-  "intimate_traits_enabled": {
-    "description": "亲密偏好池",
-    "hint": "23 项预置偏好（13 触碰 / 10 语气），按人自动抽定 2+2，未摸清时面板显示 ???。关掉则只有兴奋度与体力，没有软肋层。",
-    "type": "bool",
-    "default": true,
-    "condition": {
-      "intimate_enabled": true
-    },
-    "collapsed": true
-  },
-  "intimate_traits_spec": {
-    "description": "指定偏好（可留空）",
-    "hint": "格式「触碰:耳垂,锁骨；语气:撒娇」。填了就压过自动抽定；留空按人格自动抽。",
-    "type": "string",
-    "default": "",
-    "condition": {
-      "intimate_traits_enabled": true
     },
     "collapsed": true
   },
@@ -2120,297 +2069,156 @@
     },
     "collapsed": true
   },
-  "ccb": {
+  "jargon_enabled": {
+    "description": "群黑话学习",
+    "hint": "在群聊里统计反复出现的说法，达到门槛后请模型判断是不是黑话、是什么意思；回复时只对当前消息里出现的词补一句解释。数据存在 humanoid_core/jargon_<角色>.json。",
     "type": "bool",
-    "description": "陪伴场景模拟（ccb）：好感与亲近欲达标后，她会进入相应的情境并作出反应。默认关闭。",
-    "default": false,
-    "hint": "关闭时完全不影响聊天；开启后只影响她自己的情绪与措辞。"
+    "default": true
   },
-  "ccb_libido_min": {
-    "type": "float",
-    "default": 30,
-    "minimum": 0,
-    "maximum": 50,
-    "slider": {
-      "min": 0,
-      "max": 50,
-      "step": 1
-    },
-    "description": "亲近欲达到多少才会自己想到那件事（0~50）。",
-    "hint": "连续状态：过线越久越容易；好感只影响走多深，不再卡能不能开始。",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_libido_rise": {
-    "type": "float",
-    "default": 0,
-    "minimum": 0,
-    "maximum": 20,
-    "slider": {
-      "min": 0,
-      "max": 20,
-      "step": 1
-    },
-    "description": "旧版门槛：比基线高出多少才算「明显想要」（0~20）。4.2.0 起不再参与判断，保留只为旧配置还能读。",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_affection_min": {
-    "type": "float",
-    "default": 50,
-    "minimum": 0,
-    "maximum": 100,
-    "slider": {
-      "min": 0,
-      "max": 100,
-      "step": 1
-    },
-    "description": "好感达到多少才可能进入情境（0~100）。",
-    "hint": "线上用户好感多在 35~60，设太高会永远触发不到。",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_affection_rise": {
-    "type": "float",
-    "default": 8,
-    "minimum": 0,
-    "maximum": 50,
-    "slider": {
-      "min": 0,
-      "max": 50,
-      "step": 1
-    },
-    "description": "比基线高出多少才算「明显亲近」（0~50）。",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_affection_deep": {
-    "type": "float",
-    "default": 75,
-    "minimum": 0,
-    "maximum": 100,
-    "slider": {
-      "min": 0,
-      "max": 100,
-      "step": 1
-    },
-    "description": "好感达到这条线进入更亲密的一档（0~100）。",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_use_arousal": {
-    "type": "bool",
-    "default": true,
-    "description": "让她的身体唤醒参与「她现在有多想」。",
-    "hint": "关掉只去掉身体这一项，其他三项照常参与。",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_proactive": {
-    "type": "bool",
-    "default": false,
-    "description": "允许她主动开口表达想要（需要装自主社交插件）。",
-    "hint": "默认关闭。开启后社交层可能因此替她主动发一条消息。",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_body_depth_cap_cm": {
-    "type": "float",
-    "default": 14,
-    "minimum": 1,
-    "maximum": 18,
-    "slider": {
-      "min": 1,
-      "max": 18,
-      "step": 0.5
-    },
-    "description": "她的固定参数上限（cm）。这是固定值，不是此刻的数值。",
-    "hint": "只在第一次读取时生效，之后固定不再变。",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_body_sensitivity": {
+  "jargon_min_occurrences": {
+    "description": "【进阶】黑话候选最少出现次数",
+    "hint": "同一个词在群里出现这么多次才进入释义队列。",
     "type": "int",
-    "default": 60,
-    "minimum": 0,
+    "default": 4,
+    "minimum": 2,
     "maximum": 100,
+    "condition": {
+      "jargon_enabled": true
+    },
+    "collapsed": true,
     "slider": {
-      "min": 0,
+      "min": 2,
       "max": 100,
-      "step": 5
-    },
-    "description": "她的感受敏锐度（0~100），影响反应措辞的强度。",
-    "hint": "只在第一次读取时生效，之后固定不再变。",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_partner_length_cm": {
-    "type": "float",
-    "default": 15,
-    "minimum": 0,
-    "maximum": 30,
-    "slider": {
-      "min": 0,
-      "max": 30,
-      "step": 0.5
-    },
-    "description": "对方的参数初值（cm）。0 表示不判定；必须大于上面的「固定参数上限」，否则「超限」这一档永不触发。",
-    "hint": "每个用户各存一份初值，第一次进入场景时定下，之后不再变。默认 15，大于出厂的固定参数上限 14。",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_scene_detail": {
-    "type": "bool",
-    "default": true,
-    "description": "场景进行中额外给出一句姿态 / 位置 / 阶段。",
-    "hint": "关掉后退回纯单行，与上一版行为一致。",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_presence": {
-    "type": "bool",
-    "default": true,
-    "description": "每轮把她的欲望 / 是否在亲密场景里写进上下文。",
-    "hint": "关掉就回到旧版：只在真的触发时才有那一句，看不到「有点想但还没到」。",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_lead": {
-    "type": "string",
-    "description": "这一场谁主导（auto / her / him）",
-    "hint": "auto = 按人设与这一场的动作自动判断；her = 注入「她想自己来」的主动措辞；him = 被动措辞。只改注入，不强制模型行为。",
-    "options": [
-      "auto",
-      "her",
-      "him"
-    ],
-    "default": "auto",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_species": {
-    "type": "string",
-    "description": "她的物种 / 身体结构（留空自动识别）",
-    "hint": "留空 = 按人设自动识别（小马宝莉 / 半人马 / 人鱼 / 龙 / 魅魔 / 触手系等）。人设没写清楚时再手动填，例如「小马宝莉」「半人马+触手」。只描述结构，不写器官。",
-    "default": "",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_body": {
-    "type": "string",
-    "description": "她的身体类型（留空按物种自动推断）",
-    "hint": "human = 人形（有手）；hoof = 四蹄；paw = 爪兽；scale = 鳞甲。留空 = 按物种自动判。物种判得不准时用它兜底，例如「兽人，但有手」填 human。",
-    "default": "",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_aftercare_minutes": {
-    "type": "int",
-    "default": 120,
-    "minimum": 0,
-    "maximum": 720,
-    "slider": {
-      "min": 0,
-      "max": 720,
-      "step": 10
-    },
-    "description": "收场之后的余韵时长（分钟）。0 表示不留余韵。",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_scene_log_debug": {
-    "type": "bool",
-    "default": false,
-    "description": "把每次姿势/位置判定写进日志（命中词、判成了什么、原文）。",
-    "hint": "用来验证判定准不准；平时关着，排查时才开。",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_refractory_libido": {
-    "type": "float",
-    "default": 12,
-    "minimum": 0,
-    "maximum": 30,
-    "slider": {
-      "min": 0,
-      "max": 30,
       "step": 1
-    },
-    "description": "收场之后亲近欲回落多少（0~30）。0 表示不回落。",
-    "hint": "不回落的话，欲望只会越做越高，下一次更容易被触发。",
-    "condition": {
-      "ccb": true
-    },
-    "collapsed": true
-  },
-  "ccb_use_self_model": {
-    "description": "亲密准入由她自己那一侧决定",
-    "hint": "开启后，「她这会儿想不想」由她自己的私生活状态（想被靠近还是想独处、身体节奏、边界、对当前这个人的亲密权限）决定；好感/欲望数值不再是「她能不能想」的开关。CCB 只管安全、同意、拒绝和场景状态。关掉 = 回到旧版的固定数值门槛。",
-    "type": "bool",
-    "default": true,
-    "condition": {
-      "ccb": true
     }
   },
-  "ccb_self_model_floor": {
-    "description": "【进阶】她自己那侧的意愿下限",
-    "hint": "她的意愿值低于这个数就算「这会儿没那个心思」，默认 0.30。这是她自己的尺度，不是好感门：同一份好感，她今天想不想由今天的状态决定。",
-    "type": "float",
-    "default": 0.3,
-    "minimum": 0.0,
-    "maximum": 1.0,
-    "slider": {
-      "min": 0.0,
-      "max": 1.0,
-      "step": 0.05
-    },
+  "jargon_min_users": {
+    "description": "【进阶】黑话候选最少说话人数",
+    "hint": "至少这么多个不同的人用过才算群黑话，避免把一个人的口头习惯当群词。",
+    "type": "int",
+    "default": 2,
+    "minimum": 1,
+    "maximum": 50,
     "condition": {
-      "ccb": true
+      "jargon_enabled": true
+    },
+    "collapsed": true,
+    "slider": {
+      "min": 1,
+      "max": 50,
+      "step": 1
+    }
+  },
+  "jargon_max_inject": {
+    "description": "【进阶】每轮最多解释几条黑话",
+    "hint": "当前消息命中多个词时最多注入几条解释。",
+    "type": "int",
+    "default": 3,
+    "minimum": 1,
+    "maximum": 10,
+    "condition": {
+      "jargon_enabled": true
+    },
+    "collapsed": true,
+    "slider": {
+      "min": 1,
+      "max": 10,
+      "step": 1
+    }
+  },
+  "jargon_daily_limit": {
+    "description": "【进阶】黑话释义每日调用上限",
+    "hint": "每天最多请模型解释几个新词；0=不额外调用。和日程共用每日调用预算。",
+    "type": "int",
+    "default": 6,
+    "minimum": 0,
+    "maximum": 100,
+    "condition": {
+      "jargon_enabled": true
+    },
+    "collapsed": true,
+    "slider": {
+      "min": 0,
+      "max": 100,
+      "step": 1
+    }
+  },
+  "jargon_llm_timeout_seconds": {
+    "description": "【进阶】黑话释义超时(秒)",
+    "hint": "单次黑话释义请求的超时时间。",
+    "type": "int",
+    "default": 30,
+    "minimum": 5,
+    "maximum": 120,
+    "condition": {
+      "jargon_enabled": true
+    },
+    "collapsed": true,
+    "slider": {
+      "min": 5,
+      "max": 120,
+      "step": 5
+    }
+  },
+  "jargon_provider_name": {
+    "description": "【进阶】黑话释义模型",
+    "hint": "黑话释义专用 Provider；留空沿用日程那条模型链。",
+    "type": "string",
+    "_special": "select_provider",
+    "default": "",
+    "condition": {
+      "jargon_enabled": true
     },
     "collapsed": true
   },
-  "ccb_allowed_users": {
-    "description": "该功能只对这些人开放",
-    "hint": "填 QQ 号，一行一个。留空表示不设限（谁都可以，和旧版一致）。填了之后，名单外的人看不到这一段，也不会被计入。",
-    "type": "list",
-    "default": [],
+  "jargon_fallback_provider_name": {
+    "description": "【进阶】黑话释义备用模型",
+    "hint": "首选失败时自动切到这个。",
+    "type": "string",
+    "_special": "select_provider",
+    "default": "",
     "condition": {
-      "ccb": true
+      "jargon_enabled": true
     },
     "collapsed": true
+  },
+  "jargon_allow_global_fallback": {
+    "description": "【进阶】黑话释义允许回退全局模型",
+    "hint": "首选和备用都没配时，是否使用 AstrBot 全局默认模型。",
+    "type": "bool",
+    "default": true,
+    "condition": {
+      "jargon_enabled": true
+    },
+    "collapsed": true
+  },
+  "style_learning_enabled": {
+    "description": "表达偏好学习",
+    "hint": "从你明确说出的表达纠正里提取偏好（例如「别老说X」「说话自然点」），先进入待采用，/表达 采用后才生效；不改人设、不改权限。",
+    "type": "bool",
+    "default": true
+  },
+  "style_max_inject": {
+    "description": "【进阶】每轮最多注入几条表达偏好",
+    "hint": "已采用的表达偏好最多带几条进提示词。",
+    "type": "int",
+    "default": 5,
+    "minimum": 1,
+    "maximum": 20,
+    "condition": {
+      "style_learning_enabled": true
+    },
+    "collapsed": true,
+    "slider": {
+      "min": 1,
+      "max": 20,
+      "step": 1
+    }
+  },
+  "reply_echo_enabled": {
+    "description": "回复避重提醒",
+    "hint": "记录她最近说过的话，注入时提醒别原样重复；参考 novira 的 echo_guard。",
+    "type": "bool",
+    "default": true
   }
 }

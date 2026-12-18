@@ -31,7 +31,7 @@ from humanoid.link import (
 )
 
 from .test_link import Harness
-from .test_v2287_ccb_visible import FEMALE, _core, _mood, _ready
+from .ccb_free_helpers import FEMALE, _core, _mood, _ready
 
 
 def _facade(core):
@@ -204,26 +204,6 @@ class WakeTriStateTest(unittest.TestCase):
         self.assertEqual(got["source"], "unavailable")
 
 
-class FacadeIntimacyTriStateTest(unittest.TestCase):
-    """白名单拒绝 ≠ 拿不到。"""
-
-    def test_whitelist_refusal_is_denied(self):
-        core = _core(True, ccb_allowed_users=["10001"])
-        _mood(core, affection=92.0)
-        self.assertEqual(_facade(core).intimacy("bot1", "u1"), {"status": "denied"})
-
-    def test_ok_path_carries_status_ok(self):
-        core = _core(True)
-        _ready(core)
-        got = _facade(core).intimacy("bot1", "u1")
-        self.assertEqual(got.get("status"), "ok")
-        self.assertIn("stage", got)
-
-    def test_missing_user_is_still_an_empty_dict(self):
-        core = _core(True)
-        self.assertEqual(_facade(core).intimacy("bot1", ""), {})
-
-
 class FacadeKnownTest(unittest.TestCase):
     """没有档案时给的是配置初始值，必须标 known=false。"""
 
@@ -246,24 +226,6 @@ class FacadeKnownTest(unittest.TestCase):
         got = _facade(core)._relationship(core, "stranger")
         self.assertIs(got["known"], False)
         self.assertEqual(got["affection_source"], "config_default")
-
-
-class CcbBodyRebuildTest(unittest.TestCase):
-    """面板上改了她身体的参数，档案必须跟着重建（否则改了永远不生效）。"""
-
-    def test_config_change_rebuilds_the_profile(self):
-        core = _core(True, ccb_body_depth_cap_cm=16.0)
-        self.assertEqual(core.ccb_body()["depth_cap_cm"], 16.0)
-        from humanoid.config import HumanoidConfig
-
-        core._config_provider = lambda: HumanoidConfig.from_raw(
-            {"timezone_city": "北京", "ccb": True, "ccb_body_depth_cap_cm": 9.0}
-        )
-        self.assertEqual(core.ccb_body()["depth_cap_cm"], 9.0)
-
-    def test_sensitivity_zero_is_not_swallowed(self):
-        core = _core(True, ccb_body_sensitivity=0)
-        self.assertEqual(core.ccb_body()["sensitivity"], 0)
 
 
 class OutfitSourceTest(unittest.TestCase):

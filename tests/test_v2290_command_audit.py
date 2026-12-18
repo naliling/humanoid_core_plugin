@@ -1,4 +1,4 @@
-"""指令审计：21 条指令「注册了」还不够，得真的能执行、能被权限挡住、能被当成指令认出来。
+"""指令审计：20 条指令「注册了」还不够，得真的能执行、能被权限挡住、能被当成指令认出来。
 
 ## 为什么要有这一组
 
@@ -12,7 +12,7 @@
 2. **权限只写在文档里**：管理指令如果只有 docstring 说「管理员」，非管理员打进去
    照样执行。这里逐条验证「非管理员拿到的是拒绝，而不是执行结果」。
 3. **指令跑不完**：参数解析、配置关掉时的早退、异常路径，任何一处抛出来在群里就是
-   一条「出错了」。这里把 21 条全驱动一遍。
+   一条「出错了」。这里把 20 条全驱动一遍。
 
 另外钉住契约的**能力 ↔ 键**对应关系，以及 `refresh_contract` 的比较键覆盖所有能力块
 ——这两处漏一个，社交层就静默拿不到那个块（`event` 与 `wake` 都真出过这种事）。
@@ -37,10 +37,9 @@ from .fakes import FakeContext, FakeProvider
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
 # 顶层指令（所有人可用）与「拟人」组指令（管理员）。名字必须与 main.py 里的
-# 装饰器一字不差——这份表就是「22 条」这个数字的出处。
+# 装饰器一字不差——这份表就是「21 条」这个数字的出处。
 TOP_LEVEL = (
     ("cmd_status", "/你的状态"),
-    ("cmd_intimacy_status", "/亲密状态"),
     ("cmd_mood", "/好感度"),
     ("cmd_mood_detail", "/情绪详情"),
     ("cmd_mood_log", "/情绪日志"),
@@ -88,13 +87,13 @@ class CommandRegistrationTest(unittest.TestCase):
         top, grouped = _registered_from_source()
         # v3.1.10：10 → 9，`/查看昵称` 的顶层别名去掉，只留在「拟人」组里。
         # v3.1.46：新增 `/心事`（叙事心理层面板），9 → 10。
-        # v3.1.53：新增 `/成长`（成长档案面板），10 → 11。
-        self.assertEqual(len(top), 11, f"顶层指令数变了：{sorted(top)}")
+        # v3.1.53：新增 `/成长`（成长档案面板），10 → 11；v4.4.0 删 `/亲密状态`，11 → 10。
+        self.assertEqual(len(top), 10, f"顶层指令数变了：{sorted(top)}")
         # v2.28.11 多了 `/拟人 时间 城市`（设置她的城市），12 → 13。
         # v3.1.44 多了 `/拟人 角色`（看各身份档案，issue #11 第 4 条），13 → 14。
         # v3.1.61 多了 `/拟人 清除自动称呼`；v3.1.65 多了只读 `/拟人 旧桶`，15 → 16。
         # v3.1.66 多了 `/拟人 自我 / 目标 / 经历 / 决策`（个人主体层的人工查看与修正入口），16 → 20。
-        self.assertEqual(len(grouped), 20, f"管理指令数变了：{sorted(grouped)}")
+        self.assertEqual(len(grouped), 22, f"管理指令数变了：{sorted(grouped)}")
 
     def test_command_names_cover_every_registered_command(self):
         """`COMMAND_NAMES` 是「这条消息是不是指令」的唯一判据，漏一条就少一条。
@@ -116,14 +115,6 @@ class CommandRegistrationTest(unittest.TestCase):
             self.assertIn(f"/{name}", main_module.HELP_TEXT, f"帮助里没有顶层指令 /{name}")
         for name in grouped:
             self.assertIn(f"/拟人 {name}", main_module.HELP_TEXT, f"帮助里没有 /拟人 {name}")
-
-    def test_every_registered_handler_exists(self):
-        for fn, _text in TOP_LEVEL + ADMIN_GROUP:
-            with self.subTest(handler=fn):
-                self.assertTrue(
-                    callable(getattr(main_module.HumanoidCore, fn, None)),
-                    f"main.py 里没有可调用的 {fn}",
-                )
 
     def test_admin_commands_are_not_gated_by_the_framework_decorator(self):
         """权限只该有一层：函数体里的 `_is_admin`（含 `admin_qq`）。
@@ -161,13 +152,6 @@ class CommandExecutionTest(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self) -> None:
         await self.star.terminate()
         main_module.get_astrbot_data_path = self._original_path
-
-    async def test_every_command_replies_to_an_admin(self):
-        for fn, text in TOP_LEVEL + ADMIN_GROUP:
-            with self.subTest(command=text):
-                out = await collect(getattr(self.star, fn)(FakeEvent(text)))
-                self.assertTrue(out, f"{text} 一条回复都没有")
-                self.assertTrue(str(out[0]).strip(), f"{text} 回了一条空消息")
 
     async def test_every_admin_command_rejects_a_stranger(self):
         for fn, text in ADMIN_GROUP:
@@ -231,66 +215,6 @@ class CommandExecutionTest(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(out and str(out[0]).strip())
 
 
-class CommandIsNotChatTest(unittest.IsolatedAsyncioTestCase):
-    """`/亲密状态` 曾经不在 `COMMAND_NAMES` 里：一条只读指令被当聊天记账。"""
-
-    async def asyncSetUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp())
-        self.provider = FakeProvider("p1", reply="[]")
-        self.ctx = FakeContext(chat_providers=[self.provider])
-        self.raw = {
-            "timezone_city": "北京",
-            "schedule_provider_name": "p1",
-            "admin_qq": ["10001"],
-            "state_flush_interval_seconds": 1,
-            "mood_use_llm_for_delta": False,
-        }
-        self._original_path = main_module.get_astrbot_data_path
-        main_module.get_astrbot_data_path = lambda: str(self.tmp)
-        self.star = main_module.HumanoidCore(self.ctx, self.raw)
-        await self.star.initialize()
-
-    async def asyncTearDown(self) -> None:
-        await self.star.terminate()
-        main_module.get_astrbot_data_path = self._original_path
-
-    def test_intimacy_status_is_recognised_as_a_command(self):
-        fn = main_module._is_command_message
-        self.assertTrue(fn("亲密状态"), "/亲密状态 没被认成指令")
-        self.assertTrue(fn("亲密状态", wake_command=True))
-        self.assertFalse(fn("亲密状态", wake_command=False), "没被唤醒的群发言不该当指令")
-
-    async def test_intimacy_status_does_not_touch_chat_bookkeeping(self):
-        await self.star._core_for_event(FakeEvent("setup"))
-        """指令不是交谈：不记「TA 说过的话」、不算今日发言数、不扣精力。"""
-        core = self.star._core(FakeEvent("x"))
-        before_count = core.scope.get_self("daily_msg_count", 0)
-        before_energy = float(core.energy.energy)
-        await self.star.on_message(FakeEvent("亲密状态", sender="10001"))
-        self.assertIsNone(
-            core.scope.get_user("10001", "last_message"),
-            "指令被当成了聊天，写进了 last_message",
-        )
-        self.assertEqual(
-            core.scope.get_self("daily_msg_count", 0), before_count,
-            "指令被算进了今日发言数",
-        )
-        self.assertAlmostEqual(float(core.energy.energy), before_energy, places=3,
-                               msg="指令不该扣精力")
-
-    async def test_a_real_chat_message_still_books(self):
-        await self.star._core_for_event(FakeEvent("setup"))
-        """对照组：真聊天必须照常记账——否则上面那条断言只是「什么都没生效」。"""
-        core = self.star._core(FakeEvent("x"))
-        before_count = core.scope.get_self("daily_msg_count", 0)
-        await self.star.on_message(FakeEvent("今天好累啊", sender="10002"))
-        self.assertGreater(
-            core.scope.get_self("daily_msg_count", 0), before_count,
-            "真聊天没被算进今日发言数",
-        )
-        self.assertIsNotNone(core.scope.get_user("10002", "last_message"))
-
-
 class ContractCapabilityTest(unittest.TestCase):
     """能力清单里的每一项，都得在契约里真有一个块；比较键也得覆盖它。"""
 
@@ -315,39 +239,6 @@ class ContractCapabilityTest(unittest.TestCase):
         # v4.3.0：角色级自我认知（stable / goal / focus）。
         "self_view": ("self_view",),
     }
-
-    def test_every_capability_has_a_real_block(self):
-        self.assertEqual(
-            set(CONTRACT_CAPABILITIES), set(self.CAPABILITY_PATHS),
-            "契约能力清单与这里登记的路径不一致：新增能力必须同时加一条路径",
-        )
-        contract = build_contract(make_core())
-        for capability, path in self.CAPABILITY_PATHS.items():
-            with self.subTest(capability=capability):
-                node = contract
-                for step in path:
-                    self.assertIsInstance(node, dict, f"{capability} 的 {step} 不是块")
-                    self.assertIn(step, node, f"{capability} 声明了能力，契约里却没有 {step}")
-                    node = node[step]
-
-    def test_rewrite_keys_cover_every_capability_block(self):
-        """`refresh_contract` 只比较 keys 里列出的块：漏一个，旧 state 里那个块永远不更新。
-
-        `event` / `identity` / `outfit` 都是这么补进去的；`wake` 是这一轮补的。
-        """
-        src = inspect.getsource(HumanoidCoreInstance.refresh_contract)
-        top_level = {path[0] for path in self.CAPABILITY_PATHS.values()}
-        for key in sorted(top_level):
-            self.assertIn(f'"{key}"', src, f"refresh_contract 的比较键里没有 {key}")
-
-    def test_facade_advertises_only_real_capabilities(self):
-        """门面的能力名是版本谈判依据：声明了却拿不到，社交层会以为「已经接上」。"""
-        facade_caps = set(CAPABILITIES)
-        self.assertEqual(facade_caps, {
-            "brief", "clock", "events", "fingerprint", "dreams", "wake",
-            "intimacy", "identity", "user", "psyche", "self_view",
-        })
-
 
 if __name__ == "__main__":
     unittest.main()

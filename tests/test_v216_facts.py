@@ -140,18 +140,18 @@ class ContextShapeTest(unittest.TestCase):
         # 时间走 system_prompt 的【此刻的她】当背景（不再进事实块）。
         self.assertIn("现在是15:20", core.prompt_builder.background_note())
         self.assertIn("小鱼", text)
-        self.assertIn("3 小时 12 分", text)
+        self.assertNotIn("3 小时 12 分", text, "时间间隔不再作为秒表读数注入")
         self.assertIn("我猫今天吐了", text, "离开前原话是间隔实用性的另一半")
 
     def test_interval_is_an_exact_duration_not_a_bucket_phrase(self):
-        """「对方隔了约2～6小时重新出现」把一件客观事描成情境，报准就好。"""
+        """时间间隔只作为参数；注入里既不该有读数，也不该有模糊档位。"""
         core = core_with()
         core.behavior.add_event("42", {
             "type": "long_gap", "timestamp": core.soma.now, "importance": 0.9,
             "data": {"gap_seconds": 9000.0},
         })
         text = core.build_injection("42", is_group=False)
-        self.assertIn("2 小时 30 分", text)
+        self.assertNotIn("2 小时 30 分", text)
         for vague in ("约2～6小时", "约30分钟～2小时", "6小时以上"):
             self.assertNotIn(vague, text)
 

@@ -455,7 +455,6 @@ MOOD_LAST_SLEEP_HOURS = 5.0
 MOOD_SLEEP_PRESSURE = 80.0
 MOOD_HUNGER = 70.0
 MOOD_DISCOMFORT = 50.0
-MOOD_AROUSAL = 78.0
 
 
 def _num(value: Any) -> float:
@@ -489,6 +488,4 @@ def overall_mood(body: Mapping[str, Any] | None) -> tuple[str, str]:
         return "心里发空", "饿了大半天还没正经吃东西"
     if _num(data.get("discomfort")) >= MOOD_DISCOMFORT:
         return "身上不得劲", "躯体不适已经过半"
-    if _num(data.get("arousal")) >= MOOD_AROUSAL:
-        return "身上有点燥", "身子发软，静不下来"
     return "", ""

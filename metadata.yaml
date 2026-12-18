@@ -6,10 +6,9 @@ desc: |
 
   日程驱动她什么时候该醒、该忙、该休息；状态会进入对话上下文，让她说的话和当下一致，而不是永远同一句人设。可独立使用；与「主动社交」联动后，主动消息能带上她的身体、日程和心情。
 
-  亲密场景默认关闭，需要时再开。群聊只对已有档案的人更新情绪，节奏更宽。长期记忆仍由专门的记忆插件负责。
 
   本插件与 Pro 版共用同一套状态机、日程、情绪、关系与判定，差别只在注入文案的表述。Pro 版（插件 ID astrbot_plugin_humanoid_life_pro，仓库 https://github.com/AshCond/astrbot_plugin_humanoid_life_pro）与市场版二选一安装，共用同一份数据目录（`plugin_data/humanoid_core/`），切换版本时身体、情绪、关系、日程直接接上。
-version: 4.3.22
+version: 4.4.0
 author: 娜莉灵
 repo: https://github.com/AshCond/astrbot_plugin_humanoid_life
 astrbot_version: ">4.27.5"
@@ -20,7 +19,6 @@ tags:
   - 拟真
   - 情绪
   - 好感度
-  - 亲密状态
   - 日程
   - 生理模拟
   - 生理周期

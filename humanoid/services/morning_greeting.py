@@ -5,7 +5,7 @@
 - 开作息时仅在夜间实际睡醒后的有限窗口内生效（最晚中午 12:30，排除通宵与白天补睡）；
   关作息时按早晨 06:00–11:00 生效，并以 05:00 作为「今早起点」防半夜聊天误伤；
 - 自然早安识别按子句判定，严格排除否定/未醒、问句/反问、第三方/过去未来假设、同形词与成语撞词；
-- 群聊严格隔离隐私：绝不带入私聊梦境、半夜吵醒委屈或私密亲昵语境；
+- 群聊严格隔离隐私：绝不带入私聊梦境、半夜吵醒委屈或私密语境；
 - 去打卡模板化：禁止「醒了吗 / 起没起 / 起床了吗 / 吃早饭没 / 忙不忙 / 有空吗」这类机械问候。
 
 本文件改编自 astrbot_plugin_fish_heart v0.5.8（MIT License，Copyright (c) 2026 LLL, Vivy33），
@@ -199,12 +199,6 @@ _PRIVATE_FALLBACKS: dict[str, tuple[str, ...]] = {
         "早上好呀，今天有点没缓过来，迷迷糊糊慢慢开机中",
         "早呀，脑子还发沉呢，先把今天的早安送过来",
     ),
-    "intimate": (
-        "早安呀，刚醒过来迷迷糊糊的，第一声先说给你听",
-        "早上好，刚睁眼还有点软乎乎的，今天也要开开心心的",
-        "早呀，醒过来缓了一会儿，先过来跟你道个早",
-        "刚醒呢，早安呀，感觉今天会是挺舒服的一天",
-    ),
     "calm": (
         "早安呀，刚醒过来还有点迷糊，新的一天开始啦",
         "早上好，刚醒缓了缓神，先过来跟你打声招呼",
@@ -383,7 +377,6 @@ def build_proactive_direction(
     mode: str,
     sleep_info: dict[str, Any] | None,
     woken_owner_count: int = 0,
-    intimate: bool = False,
     fatigue: float = 0.0,
     dream_state: dict[str, Any] | None = None,
     now_ts: float = 0.0,
@@ -407,7 +400,7 @@ def build_proactive_direction(
         wake_vibe = "刚醒不久，带着一点早晨刚睁眼的松弛感"
 
     if is_group:
-        # 群聊严格隔离隐私：绝不读取 dream_state / woken_owner_count / intimate 或任何私聊细节
+        # 群聊严格隔离隐私：绝不读取 dream_state / woken_owner_count 或任何私聊细节
         fat_hint = "，整个人还带一点轻微没缓过来的倦意" if (fat >= 70.0 and not info.get("well_rested")) else ""
         raw_group = (
             f"这次主动开口走「自然早安」这条线：现在是{part_str}，面向群里大家轻松自然道声早安。"
@@ -419,14 +412,12 @@ def build_proactive_direction(
         )
         return adapt(raw_group)
 
-    # 私聊分支：按情绪档位 + 亲昵度 + 醒后余韵 + 吵醒委屈 + 疲劳 + 可选梦境自然拼装
+    # 私聊分支：按情绪档位 + 亲近度 + 醒后余韵 + 吵醒委屈 + 疲劳 + 可选梦境自然拼装
     cur_mode = str(mode or "calm").strip()
     if cur_mode == "wronged":
         tone_hint = "语气软软的、带着一点还没完全散掉的小委屈，但还是想先跟他说一声早安，别阴阳怪气也别逼问"
     elif cur_mode == "afraid":
         tone_hint = "语气轻柔、带着一点小心翼翼的试探和想确认他在的安心感，轻轻跟他说一声早安"
-    elif intimate:
-        tone_hint = "语气亲近自然、带一点刚醒的软乎乎和黏人感（保持日常亲近分寸）"
     else:
         tone_hint = "语气轻松自然、像刚醒顺手想到他就打一声招呼"
 
@@ -505,7 +496,6 @@ def pick_fallback(
     is_group: bool,
     mode: str = "calm",
     sleep_info: dict[str, Any] | None = None,
-    intimate: bool = False,
     dream_state: dict[str, Any] | None = None,
     last_text: str = "",
 ) -> str:
@@ -553,8 +543,6 @@ def pick_fallback(
             primary = list(_PRIVATE_FALLBACKS["oversleep"])
         elif info.get("groggy"):
             primary = list(_PRIVATE_FALLBACKS["groggy"])
-        elif intimate:
-            primary = list(_PRIVATE_FALLBACKS["intimate"])
         else:
             primary = list(_PRIVATE_FALLBACKS["calm"])
         backup = list(_PRIVATE_FALLBACKS["calm"])

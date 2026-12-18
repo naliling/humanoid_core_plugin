@@ -20,7 +20,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from humanoid import ccb
 from humanoid.config import HumanoidConfig
 from humanoid.data import holidays as holidays_mod
 from humanoid.llm import CallGate, LLMGateway, ProviderResolver
@@ -639,14 +638,6 @@ class MoodZeroValueTest(unittest.TestCase):
         self.assertGreater(low_out.affection, mid_out.affection, "0 好感没有底部软化")
         self.assertAlmostEqual(low_out.affection, -2.0 * 0.3, places=3)
 
-    def test_intimacy_request_does_not_bypass_threshold_at_zero_affection(self):
-        """同款第 7 处：好感 0 被当成 50 → 越过 ccb_affection_min 白拿亲近欲。"""
-        service, store, _state, _clock = build_mood(cfg(ccb=True, ccb_affection_min=50))
-        record = service.profile("u1")
-        record["affection"] = 0.0
-        out, coerced = service._apply_intimacy_request(Delta(0.0, 0.0, 0.0), record, "我们亲近吧")
-        self.assertFalse(coerced)
-        self.assertEqual(out.libido, 0.0, "好感 0 却按「已到门槛」白给亲近欲")
 
     def test_cooling_triggers_at_zero_affection(self):
         """同款第 8 处：好感 0 被当成 50 → 冷静期永远不触发。"""
@@ -733,73 +724,8 @@ class MoodPeekProfileTest(unittest.TestCase):
 # ──────────────────────────────────────────────────────────────────────
 
 
-class CcbOccurrenceGuardTest(unittest.TestCase):
-    def test_detect_occurrence_itself_unchanged(self):
-        # 判定层不改：真正的事情仍然认得出；闸加在「记账/结算」入口
-        self.assertTrue(ccb.detect_occurrence("我们做过了"))
-        self.assertFalse(ccb.detect_occurrence("你做了什么"))
-
-    def test_plain_text_outside_scene_is_not_recorded(self):
-        state = {}
-        self.assertFalse(ccb.note_occurrence_in_scene(state, 1_000.0))
-        self.assertNotIn("ccb_done_count", state, "场景外一句纯文本加了次数")
-        self.assertNotIn("ccb_last_at", state)
-        # ccb_stage=0 同样不算（场景已经收场）
-        self.assertFalse(
-            ccb.note_occurrence_in_scene({"ccb_stage": 0.0, "ccb_last_at": 900.0}, 1_000.0)
-        )
-        # 闲置超过 6 小时的那一场也早过去了
-        stamp = 100_000.0
-        self.assertFalse(
-            ccb.note_occurrence_in_scene(
-                {"ccb_stage": 2.0, "ccb_last_at": stamp - ccb.CCB_SCENE_IDLE_SECONDS - 1},
-                stamp,
-            )
-        )
-
-    def test_in_scene_still_records(self):
-        state = {"ccb_stage": 2.0, "ccb_last_at": 990.0}
-        self.assertTrue(ccb.scene_active(state, 1_000.0))
-        self.assertTrue(ccb.note_occurrence_in_scene(state, 1_000.0))
-        self.assertEqual(state["ccb_done_count"], 1.0)
-
-    def test_scene_active_rejects_bad_shapes(self):
-        self.assertFalse(ccb.scene_active(None, 1_000.0))
-        self.assertFalse(ccb.scene_active({}, 1_000.0))
-        self.assertFalse(ccb.scene_active({"ccb_stage": "坏值"}, 1_000.0))
 
 
-class CcbNumericRangeTest(unittest.TestCase):
-    def test_libido_and_aggression_are_clamped_to_their_ranges(self):
-        state = {"ccb_done_count": 3.0}
-        profile = {
-            "affection": 50.0,
-            "base_affection": 40.0,
-            "libido": 50.0,
-            "aggression": 48.0,
-        }
-        out = ccb.occurrence_effects(state, profile, refused=False)
-        self.assertLessEqual(out["libido"], 50.0, f"亲近欲越界：{out}")
-        self.assertEqual(out["libido"], 50.0)
-        self.assertLessEqual(out["aggression"], 50.0)
-
-    def test_refused_aggression_is_clamped(self):
-        out = ccb.occurrence_effects(
-            {"ccb_done_count": 0.0},
-            {"affection": 50.0, "base_affection": 40.0, "libido": 30.0, "aggression": 48.0},
-            refused=True,
-        )
-        self.assertLessEqual(out["aggression"], 50.0, f"攻击性越界：{out}")
-
-    def test_zero_axes_are_not_treated_as_missing(self):
-        # 0 是合法值：旧写法「x or 默认值」会把 libido=0 当成 34
-        out = ccb.occurrence_effects(
-            {"ccb_done_count": 1.0},
-            {"affection": 0.0, "base_affection": 0.0, "libido": 0.0, "aggression": 0.0},
-            refused=False,
-        )
-        self.assertEqual(out["affection"], 2.0)
-        self.assertEqual(out["libido"], 2.0)
 
 
 # ──────────────────────────────────────────────────────────────────────

@@ -9,6 +9,7 @@ import json
 import math
 import re
 import time
+import uuid
 from pathlib import Path
 from typing import Any, AsyncGenerator
 
@@ -18,6 +19,19 @@ from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star
+
+# 真实发送成功钩子：旧宿主/测试桩没有时退化为空装饰器，心智事件保持未提交
+# （租约到期后可恢复），绝不把“生成成功”当成“已发送”。
+after_message_sent = getattr(filter, "after_message_sent", None)
+if after_message_sent is None:
+    def after_message_sent(_func=None, **_kwargs):
+        if _func is not None:
+            return _func
+
+        def _decorator(func):
+            return func
+
+        return _decorator
 
 # ─── 框架兼容（P1-1）：两个内部模块都晚于本插件的真实最低版本 ───────────────
 #
@@ -62,6 +76,7 @@ from .humanoid.sibling_chat import SiblingChatGuard
 from .humanoid import memory_link
 from .humanoid.services import master_aware as _master
 from .humanoid.text_utils import is_placeholder
+from .humanoid.mind import aso_bridge
 
 DATA_SUBDIR = ("plugin_data", "humanoid_core")
 
@@ -69,7 +84,6 @@ HELP_TEXT = f"""📖 拟人生活伴侣 指令列表 (v{__version__})
 
 查状态（不用前缀，直接打）：
 /你的状态 —— 精力、身体轴、生理、天气、日程、关系、注意力
-/亲密状态 —— 她对你的亲密状态（只在私聊）
 /好感度 —— 你的情绪档案；管理员加「排行榜」看所有人排名
 /情绪详情 —— 含基线值与交互轮次
 /情绪日志 —— 最近的情绪波动记录
@@ -100,7 +114,9 @@ HELP_TEXT = f"""📖 拟人生活伴侣 指令列表 (v{__version__})
 /拟人 批量好感度 111:30,222:40 —— 批量导入（逗号分隔）
 /拟人 角色 —— 列出规范人格实例；/拟人 旧桶 盘点遗留实例桶；/拟人 角色 10001 只看那一个
 /拟人 查看昵称 —— 所有用户设的称呼（人多只显示前 30 个）
-/拟人 清除自动称呼 —— 清掉自动认定过的称呼，/叫我 设的保留"""
+/拟人 清除自动称呼 —— 清掉自动认定过的称呼，/叫我 设的保留
+/拟人 黑话 —— 群黑话词库；/拟人 黑话 教 <词> <含义> 手动加；/拟人 黑话 删 <词>
+/拟人 表达 —— 表达偏好；/拟人 表达 采用 <编号> 生效；/拟人 表达 删 <编号>"""
 
 NO_PERMISSION = "❌ 权限不足，该指令仅管理员可用。"
 
@@ -274,7 +290,7 @@ def _sender_name(event: AstrMessageEvent) -> str:
 # （涨好感、算进「TA 说过的话」、扣精力与社交能量、还可能唤起情绪分析调用）。
 # `tests/test_v2290_command_audit.py` 直接从 main.py 的装饰器解析注册名来钉住它。
 COMMAND_NAMES = (
-    "你的状态", "亲密状态", "好感度", "情绪详情", "情绪日志", "查看日程", "心事", "成长", "时间", "叫我",
+    "你的状态", "好感度", "情绪详情", "情绪日志", "查看日程", "心事", "成长", "时间", "叫我",
     "拟人帮助", "拟人",
 )
 
@@ -1137,6 +1153,20 @@ def _set_event_extra(event: Any, key: str, value: Any) -> None:
         pass
 
 
+def _existing_turn_id(event: Any) -> str:
+    return str(_event_extra(event, "_hcore_turn_id", "") or "")
+
+
+def _turn_id_for_event(event: Any) -> str:
+    """同一事件/同一轮重放使用同一个 turn_id；新事件才生成新 id。"""
+    existing = _existing_turn_id(event)
+    if existing:
+        return existing
+    value = uuid.uuid4().hex
+    _set_event_extra(event, "_hcore_turn_id", value)
+    return value
+
+
 def _request_holds_blocks(req: Any, blocks: Any) -> bool:
     """这几块文本是不是**真的还在**这个请求里（临时块 / contexts / system_prompt 任一处）。
 
@@ -1324,7 +1354,7 @@ def _relation_stage_guidance(stage_id: Any) -> str:
         0: "若眼下有自然共同话题，可以从当下话题慢慢熟悉；不必追问或分享私事。",
         1: "共同兴趣自然出现时，可以多分享一点真实偏好；不必刻意找话题。",
         2: "可在合适时接续共同话题或更直接表达想法；是否主动由此刻心意决定。",
-        3: "可以坦率分享在意或真实想法；不要求固定问候，也不推定亲密同意。",
+        3: "可以坦率分享在意或真实想法；不要求固定问候，也不替对方做决定。",
     }
     try:
         return guidance.get(int(stage_id), "")
@@ -1689,9 +1719,6 @@ class HumanoidCore(Star):
         # 这一次「过程结束」被看见的时刻（按角色）：它进幂等键，所以同一件事在额度/
         # 退避/失败重试之间必须保持不变，写成功后才清（见 _write_finished_process）。
         self._life_event_seen_at: dict[str, float] = {}
-        # 亲密记忆：每个角色最近一次写失败的时刻。与生活事件的退避分开记，
-        # 否则一条写失败会把两类写回一起挡住。
-        self._intimacy_write_failed_at: dict[str, float] = {}
         # 兄弟 bot 互聊护栏：同平台另一个 bot 可以聊，但同一对角色在窗口内最多连续
         # 放行 N 次；真人一开口清零（见 `humanoid/sibling_chat.py`）。窗口与次数以前
         # 是硬编码 600 秒 / 3 次，部署里改不了，现在走配置。
@@ -1997,11 +2024,6 @@ class HumanoidCore(Star):
             await self.role_manager.start()
             for core in self.role_manager.get_all():
                 core.schedule.current_slots()
-                # 亲密记忆补写挂到 Core 的每小时维护循环（v4.3.0）：只在请求钩子里
-                # flush 的话，收场后没人再发消息，那条记忆就永远写不进去。
-                _register = getattr(core, "set_intimacy_flusher", None)
-                if callable(_register):
-                    _register(self._flush_intimacy_memory)
             self._refresh_known_roles()
             # 面板注册放在主链路之后，且自己不抛异常：面板坏了不该让插件加载失败。
             self._start_panel()
@@ -2196,7 +2218,7 @@ class HumanoidCore(Star):
         改配置：时间 / 参照名称 / 诊断 / 设置 / 重载
         看角色：角色（列出所有身份档案，含面板「预置角色QQ」里预置的异机号）
         动数据：重置日程 / 日程打断 / 日程继续 / 重置状态 / 重置情绪 / 设置好感度 / 批量好感度 / 查看昵称 / 清除自动称呼
-        查状态不用前缀：/你的状态 /亲密状态 /好感度 /情绪详情 /情绪日志 /查看日程 /心事 /成长 /时间 /叫我 /拟人帮助
+        查状态不用前缀：/你的状态 /好感度 /情绪详情 /情绪日志 /查看日程 /心事 /成长 /时间 /叫我 /拟人帮助
         """
 
     # 每条指令的参数都从 event.message_str 自己解析（支持中文空格与多词值）；签名里
@@ -2207,24 +2229,11 @@ class HumanoidCore(Star):
     async def cmd_status(self, event: AstrMessageEvent):
         """用法：/你的状态（精力、身体轴、生理、天气、日程、关系、注意力）"""
         core = await self._core_for_event(event)
-        # 群聊里 `status_lines` 会自己隐掉「亲密」段：ccb 在群里是硬闸，
+        # 群聊里 `status_lines` 会隐掉私密段，
         # 面板也不该有那一屏（用户明确要求群里一句话都不许露）。
         yield event.plain_result(_clip_text("\n".join(
             core.status_lines(self._sender(event), is_group=not _is_private_chat(event))
         )))
-
-    @filter.command("亲密状态")
-    @_persona_core_required
-    async def cmd_intimacy_status(self, event: AstrMessageEvent):
-        """用法：/亲密状态（只在私聊：亲近欲、门槛、场景阶段、余韵、冷却、能不能进）"""
-        if not _is_private_chat(event):
-            yield event.plain_result("亲密状态只在私聊里看。")
-            return
-        core = await self._core_for_event(event)
-        if not bool(getattr(self._config, "ccb", False)):
-            yield event.plain_result("亲密场景没有开启。")
-            return
-        yield event.plain_result(core.intimacy_text(self._sender(event)))
 
     @filter.command("好感度")
     @_persona_core_required
@@ -2243,9 +2252,7 @@ class HumanoidCore(Star):
             return
         core = await self._core_for_event(event)
         yield event.plain_result(
-            core.mood.profile_text(
-                self._sender(event), include_intimacy=_is_private_chat(event)
-            )
+            core.mood.profile_text(self._sender(event))
         )
 
     @filter.command("情绪详情")
@@ -2257,9 +2264,7 @@ class HumanoidCore(Star):
             return
         core = await self._core_for_event(event)
         yield event.plain_result(
-            core.mood.profile_text(
-                self._sender(event), detailed=True, include_intimacy=_is_private_chat(event)
-            )
+            core.mood.profile_text(self._sender(event), detailed=True)
         )
 
     @filter.command("情绪日志")
@@ -2292,6 +2297,80 @@ class HumanoidCore(Star):
         """用法：/心事（她惦记什么、缺什么、此刻在想什么）"""
         core = await self._core_for_event(event)
         yield event.plain_result(_clip_text(core.psyche_panel(self._sender(event))))
+
+    @humanoid_group.command("黑话")
+    @_persona_core_required
+    async def cmd_jargon(self, event: AstrMessageEvent):
+        """用法：/拟人 黑话（看群黑话词库）；/拟人 黑话 教 <词> <含义>；/拟人 黑话 删 <词>"""
+        if not self._is_admin(event):
+            yield event.plain_result(NO_PERMISSION)
+            return
+        core = await self._core_for_event(event)
+        store = getattr(core, "jargon", None)
+        if store is None:
+            yield event.plain_result("黑话词库没有启用。")
+            return
+        arg = _arg_after(event.message_str, "拟人 黑话", "拟人黑话", "黑话").strip()
+        if arg == "教" or arg.startswith("教 "):
+            parts = arg[1:].strip().split(None, 1)
+            if len(parts) < 2:
+                yield event.plain_result("用法：/黑话 教 <词> <含义>")
+                return
+            ok = store.add(parts[0], parts[1])
+            yield event.plain_result("记下了。" if ok else "没记住，词和含义都不能空。")
+            return
+        if arg == "删" or arg.startswith("删 "):
+            ok = store.remove(arg[1:].strip())
+            yield event.plain_result("删掉了。" if ok else "词库里没有这个词。")
+            return
+        rows = store.terms_list(limit=20)
+        summary = store.summary()
+        lines = [
+            f"群黑话：生效 {summary['active']} 条，待释义 {summary['queued']} 条，候选 {summary['candidates']} 个"
+        ]
+        for row in rows:
+            lines.append(f"- {row.get('term')}：{row.get('meaning')}")
+        if not rows:
+            lines.append("（还没有生效的词）")
+        lines.append("用法：/黑话 教 <词> <含义>；/黑话 删 <词>")
+        yield event.plain_result(_clip_text("\n".join(lines)))
+
+    @humanoid_group.command("表达")
+    @_persona_core_required
+    async def cmd_style(self, event: AstrMessageEvent):
+        """用法：/拟人 表达（看表达偏好）；/拟人 表达 采用 <编号>；/拟人 表达 删 <编号>"""
+        if not self._is_admin(event):
+            yield event.plain_result(NO_PERMISSION)
+            return
+        core = await self._core_for_event(event)
+        store = getattr(core, "style", None)
+        if store is None:
+            yield event.plain_result("表达偏好没有启用。")
+            return
+        arg = _arg_after(event.message_str, "拟人 表达", "拟人表达", "表达").strip()
+        if arg == "采用" or arg.startswith("采用 ") or arg == "删" or arg.startswith("删 "):
+            action = arg[:2]
+            item_id = arg[2:].strip()
+            if action == "采用":
+                row = store.approve(item_id)
+                yield event.plain_result(
+                    f"已采用：{row.get('text')}" if row else "没找到这个编号。"
+                )
+            else:
+                ok = store.remove(item_id)
+                yield event.plain_result("删掉了。" if ok else "没找到这个编号。")
+            return
+        rows = store.list_items()
+        lines = []
+        for row in rows[:20]:
+            mark = {"active": "已生效", "review": "待采用", "retired": "已删除"}.get(
+                str(row.get("status")), str(row.get("status"))
+            )
+            lines.append(f"[{row.get('id')}] {mark} {row.get('text')}")
+        if not lines:
+            lines.append("（还没有学到表达偏好）")
+        lines.append("用法：/表达 采用 <编号>；/表达 删 <编号>")
+        yield event.plain_result(_clip_text("\n".join(lines)))
 
     # -------------------- 个人主体层（v3.1.66）--------------------
     #
@@ -3298,60 +3377,6 @@ class HumanoidCore(Star):
     # 写失败后的退避：记忆插件不在/超时的时候，每条消息都再试一次既没用又会刷日志。
     LIFE_WRITE_RETRY_BACKOFF = 60.0
 
-    # 亲密记忆写失败后的退避（秒）：与生活事件同量级，但分开记。
-    INTIMACY_WRITE_RETRY_BACKOFF = 60.0
-    # 一次请求最多补写几条：每条最多等 1 秒，排队 8 条也不能让一条普通消息
-    # 卡 8 秒。剩下的留给后续消息，顺序不变。
-    INTIMACY_WRITE_BATCH_MAX = 2
-
-    async def _flush_intimacy_memory(self, core) -> None:
-        """把 Core 收场时排队的亲密记忆写进长期记忆库。
-
-        只在**已注册的请求钩子**里调用：写回是跨插件 await，不能放在情绪读路径上
-        （那里每条消息、每次重放都会走）。失败不丢条目——留在队里，退避过后由
-        下一条消息补写；同一条按 Core 给的幂等键不会重复入库。
-        """
-        try:
-            pending = core.peek_intimacy_memory()
-        except Exception:
-            return
-        if pending is None:
-            return
-        bridge = self._memory_bridge()
-        if bridge is None:
-            return
-        role_id = str(getattr(core, "role_id", "") or "")
-        now = time.time()
-        if now - self._intimacy_write_failed_at.get(role_id, 0.0) < self.INTIMACY_WRITE_RETRY_BACKOFF:
-            return
-        try:
-            limit = max(1, int(getattr(core, "INTIMACY_MEMORY_QUEUE_MAX", 8)))
-        except Exception:
-            limit = 8
-        limit = min(limit, self.INTIMACY_WRITE_BATCH_MAX)
-        for _ in range(limit):
-            item = core.peek_intimacy_memory()
-            if not item:
-                return
-            try:
-                wrote = await memory_link.write_intimacy_event(
-                    bridge,
-                    str(item.get("user_id", "")),
-                    str(item.get("content", "")),
-                    umo=str(item.get("umo", "")),
-                    key=str(item.get("key", "")),
-                    occurred_at=float(item.get("occurred_at", 0.0) or 0.0),
-                    importance=float(item.get("importance", 0.6) or 0.6),
-                    timeout=self._memory_timeout(memory_link.WRITE_TIMEOUT_SECONDS),
-                )
-            except Exception as exc:
-                logger.debug(f"{LOG_PREFIX} 亲密记忆写回失败: {exc}")
-                wrote = False
-            if not wrote:
-                self._intimacy_write_failed_at[role_id] = now
-                return
-            core.drop_intimacy_memory(item)
-
     async def _write_finished_process(self, core, umo: str, user_id: str) -> None:
         """她做完一件事之后，往长期记忆里补一条。
 
@@ -3525,6 +3550,20 @@ class HumanoidCore(Star):
         except Exception as exc:
             logger.debug(f"{LOG_PREFIX} 兄弟 bot 配额判断失败，按放行处理: {exc}")
 
+    def _aso_expression_block(self, event, core, user_id: str, is_group: bool) -> str:
+        """只有 ASO 模拟主动事件才生成本轮表达参考；普通消息返回空。"""
+        try:
+            return aso_bridge.expression_block(
+                event,
+                getattr(core, "mind", None),
+                user_id,
+                is_group=is_group,
+                now=core.now_epoch(),
+            )
+        except Exception as exc:
+            logger.debug(f"{LOG_PREFIX} 主动表达上下文生成失败: {exc}")
+            return ""
+
     @filter.on_llm_request(priority=5)
     async def inject_context(self, event: AstrMessageEvent, req: ProviderRequest):
         """把「此刻的她」放进这一轮模型的输入。
@@ -3543,6 +3582,7 @@ class HumanoidCore(Star):
             if core is None:
                 return
             user_id = self._sender(event)
+            turn_id = _turn_id_for_event(event)
             text = (getattr(event, "message_str", "") or "").strip()
             # 兄弟 bot 互聊的额度闸：挡下这一轮，不写回复、不改写别人的输出。
             if user_id and user_id in self._known_role_ids(exclude=role_id):
@@ -3651,6 +3691,7 @@ class HumanoidCore(Star):
                     text=said,
                     user_name=user_name,
                     memory_text=memory_text,
+                    turn_id=turn_id,
                 )
             except Exception as exc:
                 injection = ""
@@ -3663,9 +3704,6 @@ class HumanoidCore(Star):
             await self._write_finished_process(
                 core, str(getattr(event, "unified_msg_origin", "") or ""), user_id
             )
-            # 亲密记忆：Core 收场时只入队，这里负责真的写进记忆库；写不进去
-            # 就留着，下一条消息到了再补（与生活事件共用同一条桥接与退避）。
-            await self._flush_intimacy_memory(core)
 
             if self._config.debug_mode:
                 from .humanoid.prompt_builder import estimate_tokens
@@ -3824,10 +3862,12 @@ class HumanoidCore(Star):
             except Exception as exc:
                 logger.debug(f"{LOG_PREFIX} 认主注入失败，本轮跳过: {exc}")
                 master_note = ""
+            expression_note = self._aso_expression_block(event, core, user_id, is_group)
             blocks = [
                 block
-                for block in (state_note, injection, closing_note, evidence_note,
-                              psyche_note, psyche_urge, self_note, master_note)
+                for block in (state_note, injection, expression_note, closing_note,
+                              evidence_note, psyche_note, psyche_urge, self_note,
+                              master_note)
                 if block
             ]
             if blocks:
@@ -3940,13 +3980,16 @@ class HumanoidCore(Star):
             if not self.engine.environment_allows(not is_group):
                 return
             text = _response_text(response)
-            if not text:
-                return
             cfg = self._config
             core = await self._core_for_event(event)
             if core is None:
                 return
             user_id = self._sender(event)
+            turn_id = _existing_turn_id(event)
+            if not text:
+                if turn_id:
+                    core.mind.release_turn(user_id, turn_id)
+                return
             # 兄弟 bot 的回复不进她的情绪与好感账：入站有护栏、出站也得有同一道判据，
             # 否则跨 bot 互聊的每句话都在改她的关系数值（审核 跨插件契约 12）。
             if self._is_sibling_peer(event):
@@ -3960,10 +4003,10 @@ class HumanoidCore(Star):
                 return
             # 收尾守卫：记下她这句，下一轮判断「她是不是已经收过尾了」。
             self._closing_record_out(event, text)
-            # P1：她**自己说出口**的话也进 ccb 的账。原来只有用户那一路
+            # P1：她**自己说出口**的话也记时间。原来只有用户那一路
             # （`core.on_message`），她先开口或她在场景里说的，一条都不算。
             # 这一笔同时也是社交层「她多久前开过口」的唯一来源，所以放在情绪闸门
-            # 之前：mood 关掉时它照样要记（core_instance.py 里这笔也在 ccb 闸前）。
+            # 之前：mood 关掉时它照样要记（core_instance.py 里这笔也在情绪闸前）。
             core.note_her_words(user_id, text, is_group=is_group)
             # 素材对账（v3.1.9）：她刚才提没提卡片上那件事？提了就记成「已经做了」，
             # 之后 3 轮按既成事实给，不再当「可能想去做」。同样放在情绪闸门之前——
@@ -4039,6 +4082,14 @@ class HumanoidCore(Star):
                 return
             text = str(getter() or "").strip()
             if not text:
+                try:
+                    turn_id = _existing_turn_id(event)
+                    if turn_id:
+                        core = await self._core_for_event(event)
+                        if core is not None:
+                            core.mind.release_turn(self._sender(event), turn_id)
+                except Exception:
+                    pass
                 return
             is_group = not _is_private_chat(event)
             if not self.engine.environment_allows(not is_group):
@@ -4073,6 +4124,37 @@ class HumanoidCore(Star):
             core.mood.note_spoke(user_id, text)
         except Exception as e:
             logger.debug(f"{LOG_PREFIX} 发送前记录她的发言失败: {e}")
+
+    # -------------------- 真实发送成功：提交心智事件 --------------------
+
+    @after_message_sent()
+    async def note_mind_sent(self, event: AstrMessageEvent):
+        """只在宿主确认真实发送成功后，提交本 turn 预留的心智事件。"""
+        try:
+            turn_id = _existing_turn_id(event)
+            if not turn_id:
+                return
+            core = await self._core_for_event(event)
+            if core is None:
+                return
+            user_id = self._sender(event)
+            if self._is_sibling_peer(event):
+                return
+            result = event.get_result()
+            text = ""
+            if result is not None:
+                getter = getattr(result, "get_plain_text", None)
+                if callable(getter):
+                    try:
+                        text = str(getter() or "").strip()
+                    except Exception:
+                        text = ""
+            sent_ok = bool(getattr(event, "_has_send_oper", False))
+            core.note_mind_outbound(
+                user_id, text, turn_id=turn_id, sent_ok=sent_ok
+            )
+        except Exception as exc:
+            logger.debug(f"{LOG_PREFIX} 真实发送后提交心智事件失败: {exc}")
 
     # -------------------- 兄弟 bot 识别（多 bot 同进程部署） --------------------
 

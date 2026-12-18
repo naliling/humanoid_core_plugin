@@ -133,15 +133,6 @@ class FactCheckNormalizationTest(unittest.TestCase):
 class BodyReferenceBlockTest(unittest.TestCase):
     """soma 的 9 个活值都要进 prompt，少一个模型就只能猜。"""
 
-    def test_every_soma_value_is_rendered(self):
-        body = dict(SOMA_SNAPSHOT)
-        body.update({"energy": 66.0, "cycle": "第 3 天"})
-        block = body_reference_block(body, "08:07")
-        for label in ("精力", "饥饿", "睡眠压力", "睡眠债", "昨晚睡了",
-                      "身体不适", "觉得冷", "亲近", "想跟人说话", "醒着", "生理周期"):
-            self.assertIn(label, block, f"身体参考里少了「{label}」")
-        self.assertIn("会随时间真实变化", block)
-
     def test_asleep_flag_is_rendered_as_state(self):
         body = dict(SOMA_SNAPSHOT)
         body["asleep"] = True

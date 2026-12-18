@@ -70,14 +70,6 @@ class Tiers(unittest.TestCase):
         mild = max(M.local_delta("我恨你").affection for _ in range(30))
         self.assertLess(severe, mild)
 
-    def test_no_false_positive_on_normal_words(self):
-        """「操心」「妈妈」「裸辞」不是骂人、也不是求欢。"""
-        for t in ("我有点操心你", "妈妈今天做了饭", "我想裸辞了"):
-            self.assertEqual(M._neg_severity(t), "")
-            self.assertEqual(M.local_delta(t).affection, 0.0, f"「{t}」被误判成负向")
-            self.assertFalse(M._SEXUAL_REQUEST_PATTERN.search(t), f"「{t}」被误判成求欢")
-
-
 class NegativeThrottle(unittest.TestCase):
     """A1/A2/A12：封顶 / 同类递减 / 一句孤立难听话不动好感。"""
 
@@ -227,79 +219,6 @@ class Cooling(unittest.TestCase):
         svc.profile("1")
         asyncio.run(svc.update_from_message_async("1", "在吗"))
         self.assertFalse(svc.cooling_note("1"))
-
-
-class Intimacy(unittest.TestCase):
-    """E3/E4：双方同意推亲近欲；强迫扣好感且不进场景。
-
-    这一组全部显式打开 `ccb`：E3/E4 是**成人档分级解锁**的功能，`ccb` 是总开关，
-    而它的默认值是 false。原实现只读 `ccb_affection_min`、从不读 `ccb`，于是
-    默认配置下这几条也会生效——那正是 `test_disabled_without_ccb` 现在盯的回归。
-    """
-
-    def test_disabled_without_ccb(self):
-        """没开成人档时整段不生效：既不推亲近欲，也不记「刚被强迫」。"""
-        svc, _clock = _svc(mood_initial_affection=60, ccb_affection_min=50, ccb=False)
-        svc.profile("1")
-        before = svc.profile("1")["libido"]
-        asyncio.run(svc.update_from_message_async("1", "不许拒绝，我们亲近吧"))
-        self.assertAlmostEqual(svc.profile("1")["libido"], before, places=4)
-        self.assertEqual(
-            float(svc.profile("1").get("ccb_coerced_at", 0.0)), 0.0, "没开成人档不该记这一笔"
-        )
-
-    def test_consent_boosts_libido(self):
-        svc, _clock = _svc(mood_initial_affection=60, ccb_affection_min=50, ccb=True)
-        svc.profile("1")
-        before = svc.profile("1")["libido"]
-        asyncio.run(svc.update_from_message_async("1", "我们亲近吧"))
-        self.assertGreater(svc.profile("1")["libido"], before)
-
-    def test_low_affection_does_not_boost(self):
-        svc, _clock = _svc(mood_initial_affection=20, ccb_affection_min=50, ccb=True)
-        svc.profile("1")
-        before = svc.profile("1")["libido"]
-        asyncio.run(svc.update_from_message_async("1", "我们亲近吧"))
-        self.assertAlmostEqual(svc.profile("1")["libido"], before, places=4)
-
-    def test_consent_boost_is_capped_and_counted(self):
-        """求亲密那一笔也必须过闸：单句不超过 1.2，且计入当日亲近欲额度。
-
-        原来它跑在三道闸**之后**，等于每句白加 2.0、且一分钱不进当日额度。
-        """
-        svc, _clock = _svc(mood_initial_affection=60, ccb_affection_min=50, ccb=True)
-        svc.profile("1")
-        total = 0.0
-        for _ in range(12):
-            before = svc.profile("1")["libido"]
-            delta = asyncio.run(svc.update_from_message_async("1", "我们亲近吧"))
-            total += delta.libido
-            after = svc.profile("1")["libido"]
-            self.assertLessEqual(delta.libido, M.LIBIDO_MESSAGE_CAP + 1e-9, "单句亲近欲超了上限")
-            self.assertLessEqual(abs(after - before), M.LIBIDO_MESSAGE_CAP + 1e-9)
-        self.assertLessEqual(total, M.DAILY_LIBIDO_GAIN_CAP + 1e-9, "当日亲近欲额度被刷穿")
-
-    def test_coercion_drops_affection_and_marks(self):
-        svc, _clock = _svc(mood_initial_affection=60, ccb_affection_min=50, ccb=True)
-        svc.profile("1")
-        start = svc.profile("1")["affection"]
-        asyncio.run(svc.update_from_message_async("1", "不许拒绝，我们亲近吧"))
-        self.assertLess(svc.profile("1")["affection"], start, "强迫该扣好感")
-        self.assertGreater(float(svc.profile("1").get("ccb_coerced_at", 0.0)), 0.0)
-
-    def test_coercion_deducts_even_on_first_offense(self):
-        """强迫**不被「连续才扣好感」的门槛归零**：第一句就要扣。
-
-        `mood_negative_streak_required` 默认 2，那一关是给「一句孤立的难听话」留的
-        缓冲；强迫若也被它归零，E4 就等于从来没生效过。
-        """
-        svc, _clock = _svc(mood_initial_affection=60, ccb_affection_min=50, ccb=True)
-        svc.profile("1")
-        start = svc.profile("1")["affection"]
-        asyncio.run(svc.update_from_message_async("1", "不许拒绝，我们亲近吧"))
-        self.assertLess(
-            svc.profile("1")["affection"], start - 0.1, "第一句强迫就该实扣好感"
-        )
 
 
 class NegStreakTest(unittest.TestCase):
@@ -619,26 +538,6 @@ class IgnoredSeenRetention(unittest.TestCase):
 
 class ReadOnlyEntryPoints(unittest.TestCase):
     """#7：只读入口不许给陌生人建永久空壳条目。"""
-
-    def test_readers_do_not_create_entries(self):
-        svc, _clock = _svc()
-        before = svc._scope.all_user_ids()
-        for i in range(5):
-            uid = f"stranger{i}"
-            self.assertFalse(svc.has_profile(uid))
-            self.assertEqual(svc.cooling_note(uid), "")
-            self.assertEqual(svc.current_tone(uid), "")
-            self.assertEqual(svc.style_tendency(uid), "")
-            self.assertEqual(svc.tag(uid), "")
-            self.assertEqual(svc.logs(uid), [])
-            self.assertEqual(svc.recent_events(uid), [])
-            self.assertIsNone(svc.last_emotional_event(uid))
-            self.assertTrue(svc.label(uid), "初始值那一档标签不该是空的")
-            self.assertTrue(svc.stable_label(uid))
-            self.assertIn("好感度", svc.profile_text(uid))
-            self.assertIn("亲密", svc.intimacy_summary(uid))
-        self.assertEqual(svc._scope.all_user_ids(), before, "只读入口建了用户条目")
-
 
 class MoodTagIsStable(unittest.TestCase):
     """#6：标签抽签要有种子——状态没变就不该换说法、不该反复写盘。"""

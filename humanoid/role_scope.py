@@ -215,13 +215,35 @@ class RoleScope:
             self.mark_dirty()
         return changed
 
-    def _users(self, user_id: Optional[str] = None, readonly: bool = False) -> dict:
+    def _persona_id(self, user_id: Optional[str] = None) -> str:
+        """解析当前该读写哪个 persona 分区。
+
+        顺序：本任务绑定的 persona（消息路径由 bind_persona 设 ContextVar）→
+        role_id 本身就是 persona 键（persona-id:<名字> 这种角色在 state.json 里既是
+        roles 的键、也是 persona_relations 的键，它的用户档案只存在于后者）→
+        这个用户在 role_accounts 里的归属。
+
+        第三步必须补上：ContextVar 只在消息处理的任务里被绑定，面板（web api）与任何
+        后台任务都没有消息上下文，_active_persona.get() 恒为空。老代码于是把
+        persona-id:娜莉灵 的用户表读成 roles 桶里那份空表——关系页显示 0 人，写入则
+        写进角色桶，与她真正在用的档案分家。分包不是数据问题，是这里少认了一种归属。
+        """
         persona_id = self._active_persona.get()
-        if not persona_id and user_id is not None:
-            accounts = self._state_data.get("role_accounts")
-            account_users = accounts.get(self._role_id) if isinstance(accounts, dict) else None
-            if isinstance(account_users, dict):
-                persona_id = str(account_users.get(str(user_id)) or "")
+        if persona_id:
+            return persona_id
+        relations = self._state_data.get("persona_relations")
+        if isinstance(relations, dict) and self._role_id in relations:
+            return self._role_id
+        if user_id is None:
+            return ""
+        accounts = self._state_data.get("role_accounts")
+        account_users = accounts.get(self._role_id) if isinstance(accounts, dict) else None
+        if isinstance(account_users, dict):
+            return str(account_users.get(str(user_id)) or "")
+        return ""
+
+    def _users(self, user_id: Optional[str] = None, readonly: bool = False) -> dict:
+        persona_id = self._persona_id(user_id)
         if not persona_id:
             users = self._root.get("users")
             if not isinstance(users, dict):
@@ -281,6 +303,24 @@ class RoleScope:
     def all_user_ids(self) -> list[str]:
         return list(self._users().keys())
 
+    def peek_user_ids(self) -> list[str]:
+        """**只读**列出用户 id：不建 users、不修坏条目、不 mark_dirty。
+
+        `all_user_ids()` 走 `_users()`，后者在顶层 users 被打坏时会就地重建成
+        空字典并标脏；面板只是列一下名单（一个角色名下可能有几千人），不该因为
+        一次查看改写状态文件。
+        """
+        persona_id = self._persona_id()
+        if persona_id:
+            relations = self._state_data.get("persona_relations")
+            bucket = relations.get(persona_id) if isinstance(relations, dict) else None
+            users = bucket.get("users") if isinstance(bucket, dict) else None
+        else:
+            users = self._root.get("users")
+        if not isinstance(users, dict):
+            return []
+        return [str(key) for key in users]
+
     def mark_dirty(self):
         if self._mark_dirty:
             self._mark_dirty()
@@ -318,11 +358,7 @@ class RoleScope:
         # 必须和 `user_state`/`get_user`/`set_user`/`delete_user` 一样先 `str()`：
         # 数据是按字符串 id 存的，`peek_user(123, ...)` 会去查 `users[123]` 而数据在
         # `users["123"]`——不报错，只是**静默返回默认值**（数字 id 的调用方永远查不到）。
-        persona_id = self._active_persona.get()
-        if not persona_id:
-            accounts = self._state_data.get("role_accounts")
-            account_users = accounts.get(self._role_id) if isinstance(accounts, dict) else None
-            persona_id = str(account_users.get(str(user_id)) or "") if isinstance(account_users, dict) else ""
+        persona_id = self._persona_id(user_id)
         if persona_id:
             relations = self._state_data.get("persona_relations")
             bucket = relations.get(persona_id) if isinstance(relations, dict) else None

@@ -74,6 +74,8 @@ class EmotionRepeat(_Base):
     def test_same_line_is_not_repeated_every_turn(self):
         core = self._core()
         self._grudge_mood(core)
+        # v5 心智运行时：普通情绪由事件评价驱动；显式给一次「生气」。
+        core.mind.emotions.feel("u1", "生气", 0.6, cause="上回那句话", now=core.now_epoch())
         first = core.build_injection("u1")
         self.assertIn("内心：", first, "第一次该给情绪句")
         second = core.build_injection("u1")
@@ -82,34 +84,9 @@ class EmotionRepeat(_Base):
     def test_line_comes_back_after_the_window(self):
         core = self._core()
         self._grudge_mood(core)
+        core.mind.emotions.feel("u1", "生气", 0.6, cause="上回那句话", now=core.now_epoch())
         core.build_injection("u1")
         core.clock.moment = core.clock.moment + timedelta(seconds=700)
         third = core.build_injection("u1")
         self.assertIn("内心：", third, "过了窗口该重新给一次，情绪不该永久消失")
 
-    def test_ccb_threshold_only_creates_consent_candidate(self):
-        from humanoid import ccb
-
-        core = self._core({"timezone_city": "北京", "ccb": True})
-        us = core._scope.user_state("u1")
-        us["mood"] = {
-            "affection": 92.0, "base_affection": 46.0,
-            "libido": 47.0, "base_libido": 34.0,
-            "aggression": 20.0, "base_aggression": 10.0,
-            "turn_count": 60, "last_interaction": 0.0,
-            "mood_tag": "", "last_decay": 0.0,
-        }
-        us["ccb_intimacy_at"] = core.now_epoch()
-        core._scope.set_self("energy", 70.0)
-
-        first = core.build_injection("u1")
-        self.assertEqual(ccb.consent_state(us), ccb.CONSENT_CANDIDATE)
-        self.assertEqual(float(us.get("ccb_stage", 0.0) or 0.0), 0.0)
-        self.assertIn("只是想法", first)
-        self.assertIn("明确答复", first)
-        self.assertNotIn("想让你抱着我", first)
-
-        second = core.build_injection("u1")
-        self.assertEqual(ccb.consent_state(us), ccb.CONSENT_CANDIDATE)
-        self.assertEqual(float(us.get("ccb_stage", 0.0) or 0.0), 0.0)
-        self.assertIn("只是想法", second)

@@ -424,6 +424,8 @@ class InjectionLayerTest(unittest.TestCase):
         core.mood.profile("42").update(
             {"affection": 80.0, "base_affection": 46.0, "aggression": 50.0, "base_aggression": 28.0}
         )
+        # v5 心智运行时：普通情绪由事件评价驱动，不再从 5×5 表里抽台词。
+        core.mind.emotions.feel("42", "欣喜", 0.6, cause="TA在问", now=core.now_epoch())
         text = core.build_injection("42", is_group=False, text="在吗")
         self.assertIn("内心：", text, f"情绪该标成内心：\n{text}")
         self.assertLessEqual(
@@ -434,6 +436,7 @@ class InjectionLayerTest(unittest.TestCase):
         """旧措辞（「心里压着火」「一股气没处发」）是病历腔，模型会原样复读。"""
         core = self.core()
         core.mood.profile("42").update({"aggression": 52.0, "base_aggression": 28.0})
+        core.mind.emotions.feel("42", "难过", 0.5, cause="被冷落", now=core.now_epoch())
         text = core.build_injection("42", is_group=False, text="在吗")
         for clinical in ("压着火", "气没处发", "拧巴", "拧着"):
             self.assertNotIn(clinical, text, f"病历腔又回来了「{clinical}」：\n{text}")

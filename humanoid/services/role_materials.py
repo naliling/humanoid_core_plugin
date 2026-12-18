@@ -97,7 +97,7 @@ def body_limits(species: Any) -> str:
 def persona_fingerprint(text: str, species: Any = None) -> str:
     """人设指纹：人设正文变了才重写素材（换了措辞也算变，宁可多问一次）。
 
-    v3.1.38：身体类型也进指纹。面板把 `ccb_body` 从人形改成四蹄、或识别层把人鱼
+    v3.1.38：身体类型也进指纹。面板把身体类型从人形改成四蹄、或识别层把人鱼
     从爪改成手，旧素材整批作废重问——否则「整理衣柜」会一直留在她柜子里。
     """
     body = _clean(text)
@@ -267,7 +267,7 @@ def accepted(items: Sequence[Mapping[str, Any]], persona_text: str) -> list[dict
     for item in items:
         if not isinstance(item, Mapping):
             continue
-        # 模型生成时不走日程那套词表：线上真写过过于亲昵的肢体句子（v3.1.40）。
+        # 模型生成时不走日程那套词表：线上真写过过于亲密的肢体句子（v3.1.40）。
         if content_issues(str(item.get("event") or "")):
             continue
         needs = item.get("needs") or ()

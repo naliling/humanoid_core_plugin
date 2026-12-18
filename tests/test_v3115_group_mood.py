@@ -83,34 +83,6 @@ def _profile(core, uid: str = "u1", **kw) -> dict:
     return v
 
 
-class GroupIntimacyRequestBoundary(unittest.TestCase):
-    def test_group_request_does_not_change_ccb_state_or_libido(self):
-        service = _core(ccb=True).mood
-        base = Delta(affection=0.0, libido=0.0, aggression=0.0)
-        record = {"affection": 92.0}
-
-        group_delta, severe = service._apply_intimacy_request(
-            base, record, "我们上床吧", is_group=True
-        )
-        self.assertEqual(group_delta, base)
-        self.assertFalse(severe)
-        self.assertNotIn("ccb_coerced_at", record)
-
-        coerced_record = {"affection": 92.0}
-        group_delta, severe = service._apply_intimacy_request(
-            base, coerced_record, "不许拒绝，强迫你上床", is_group=True
-        )
-        self.assertEqual(group_delta, base)
-        self.assertFalse(severe)
-        self.assertNotIn("ccb_coerced_at", coerced_record)
-
-        private_delta, severe = service._apply_intimacy_request(
-            base, {"affection": 92.0}, "我们上床吧", is_group=False
-        )
-        self.assertEqual(private_delta.libido, 2.0)
-        self.assertFalse(severe)
-
-
 class GroupMoodTracks(unittest.TestCase):
     """群里谁算「她在乎的人」。
 

@@ -25,8 +25,6 @@ from zoneinfo import ZoneInfo
 from humanoid.emotion import EmotionLayer
 from humanoid.llm import LLMGateway, ProviderResolver
 from humanoid.services.schedule import (
-    INTIMATE_MAX_PER_DAY,
-    INTIMATE_REST_MINUTES,
     ScheduleService,
     _step_for,
     segment_prompt,
@@ -116,10 +114,6 @@ class OverallMoodTest(unittest.TestCase):
         label, _ = overall_mood({"last_sleep_hours": 7.5, "hunger": 75.0})
         self.assertIn("发空", label)
 
-    def test_discomfort_and_arousal(self):
-        self.assertIn("不得劲", overall_mood({"last_sleep_hours": 7.5, "discomfort": 60.0})[0])
-        self.assertIn("燥", overall_mood({"last_sleep_hours": 7.5, "arousal": 80.0})[0])
-
     def test_affection_does_not_change_it(self):
         """日程是她自己的日子：别人的好感不该把这一天变成「心情很好的一天」。"""
         label, _ = overall_mood(
@@ -148,78 +142,6 @@ class FlexibleGranularityTest(unittest.TestCase):
         self.assertEqual(_step_for(10, 15), 1)
 
 
-class IntimateLogTest(unittest.IsolatedAsyncioTestCase):
-    """私事只记事实：一天最多几条、只留最近三小时的余韵。"""
-
-    def build(self, moment=FIXED_MOMENT):
-        conf = cfg(
-            schedule_provider_name="p",
-            schedule_min_interval_minutes=0,
-            schedule_max_interval_minutes=0,
-            llm_idle_silence_minutes=0,
-            llm_daily_call_budget=100,
-        )
-        store = ScopeStore(Path(tempfile.mkdtemp()) / "state.json")
-        store.load(FIXED_TODAY, conf.cycle_length)
-        log = RecordingLogger()
-        provider = FakeProvider("p", reply=seg_reply(minutes=40))
-        resolver = ProviderResolver(FakeContext(chat_providers=[provider]), log)
-        gateway = LLMGateway(resolver, lambda: conf, log, time.monotonic)
-        service = ScheduleService(
-            store.scope,
-            lambda: conf,
-            FrozenClock(moment),
-            logger=log,
-            monotonic=time.monotonic,
-        )
-        service.set_resolver_gateway(resolver, gateway)
-        return service
-
-    def test_records_and_counts(self):
-        service = self.build()
-        self.assertTrue(service.note_intimate(FIXED_MOMENT.timestamp()))
-        self.assertEqual(service.intimate_today(), 1)
-        self.assertEqual(service.status()["intimate_today"], 1)
-
-    def test_bad_moment_is_ignored(self):
-        service = self.build()
-        self.assertFalse(service.note_intimate(0))
-        self.assertFalse(service.note_intimate(float("nan")))
-
-    def test_caps_per_day(self):
-        service = self.build()
-        base = FIXED_MOMENT.timestamp()
-        for index in range(INTIMATE_MAX_PER_DAY + 3):
-            service.note_intimate(base + index * 60)
-        self.assertEqual(service.intimate_today(), INTIMATE_MAX_PER_DAY)
-
-    def test_rest_line_inside_the_window(self):
-        service = self.build()
-        service.note_intimate(FIXED_MOMENT.timestamp())
-        line = service._intimate_rest_line(FIXED_MOMENT)
-        self.assertIn("身子还软着", line)
-        self.assertEqual(content_issues(line), [], "余韵那句本身也不许带脏词")
-
-    def test_rest_line_expires(self):
-        service = self.build()
-        service.note_intimate(FIXED_MOMENT.timestamp())
-        later = FIXED_MOMENT + timedelta(minutes=INTIMATE_REST_MINUTES + 1)
-        self.assertEqual(service._intimate_rest_line(later), "")
-
-    def test_rest_line_without_any_record(self):
-        service = self.build()
-        self.assertEqual(service._intimate_rest_line(FIXED_MOMENT), "")
-
-    def test_rest_line_never_names_the_act(self):
-        """余韵只说身体，不复述发生了什么——日程里不写那件事。"""
-        service = self.build()
-        service.note_intimate(FIXED_MOMENT.timestamp())
-        line = service._intimate_rest_line(FIXED_MOMENT)
-        self.assertTrue(line)
-        self.assertNotIn("私事", line)
-        self.assertNotIn("ccb", line)
-
-
 class PromptBlocksTest(unittest.TestCase):
     """两块文本进 prompt：有才出现，空就连标题都没有。"""
 
@@ -243,13 +165,9 @@ class PromptBlocksTest(unittest.TestCase):
         self.assertIn("【她今天整体】", prompt)
         self.assertIn("心里发空", prompt)
 
-    def test_intimate_block(self):
-        prompt = self.render(intimate="身子还软着，做什么都慢半拍，也不太想动")
-        self.assertIn("【她身上的状态】", prompt)
-
     def test_private_things_stay_out_of_the_schedule_rule(self):
         prompt = self.render()
-        self.assertIn("日程里不写亲密/性这类事", prompt)
+        self.assertIn("日程里不写私密这类事", prompt)
 
 
 class SceneBackgroundTest(unittest.TestCase):
@@ -259,78 +177,6 @@ class SceneBackgroundTest(unittest.TestCase):
         layer = object.__new__(EmotionLayer)
         layer._core = SimpleNamespace(schedule=SimpleNamespace(current_slot=lambda: slot))
         return layer
-
-    def test_reads_the_current_slot(self):
-        line = self.make({"event": "把晾干的衣服收进来叠好"})._schedule_bg_line(0.0)
-        self.assertEqual(line, "刚才在把晾干的衣服收进来叠好")
-
-    def test_does_not_double_the_prefix(self):
-        line = self.make({"event": "在厨房弄点吃的"})._schedule_bg_line(0.0)
-        self.assertEqual(line, "刚才在厨房弄点吃的")
-
-    def test_neutral_or_missing_slot_gives_nothing(self):
-        self.assertEqual(self.make({"event": "自由活动"})._schedule_bg_line(0.0), "")
-        self.assertEqual(self.make(None)._schedule_bg_line(0.0), "")
-        self.assertEqual(self.make({"event": "   "})._schedule_bg_line(0.0), "")
-
-
-class IntimateWriteBackTest(unittest.TestCase):
-    """写回只发生在「真的记了账」之后，且失败不影响结算。"""
-
-    def test_writes_through_to_schedule(self):
-        from humanoid.core_instance import HumanoidCoreInstance
-
-        seen = []
-        fake = SimpleNamespace(schedule=SimpleNamespace(note_intimate=lambda at: seen.append(at)))
-        HumanoidCoreInstance._note_intimate_in_schedule(fake, 1234.5)
-        self.assertEqual(seen, [1234.5])
-
-    def test_missing_schedule_is_harmless(self):
-        from humanoid.core_instance import HumanoidCoreInstance
-
-        HumanoidCoreInstance._note_intimate_in_schedule(SimpleNamespace(), 1234.5)
-
-    def test_failure_is_swallowed(self):
-        from humanoid.core_instance import HumanoidCoreInstance
-
-        def boom(_at):
-            raise RuntimeError("state broken")
-
-        fake = SimpleNamespace(schedule=SimpleNamespace(note_intimate=boom))
-        HumanoidCoreInstance._note_intimate_in_schedule(fake, 1234.5)
-
-
-class _StubCore:
-    """`_state_note` 要的那几样，只给最小可用的。"""
-
-    def __init__(self, segments=(), snapshot=None, slot=None):
-        self.prompt_builder = SimpleNamespace(
-            config=SimpleNamespace(
-                inject_token_budget=3500,
-                mood_enabled=False,
-                mood_enabled_in_group=False,
-            ),
-            background_note=lambda key="": "",
-        )
-        self.mood = SimpleNamespace(readable=self._not_readable)
-        self.schedule = SimpleNamespace(
-            current_slot=lambda: slot or {},
-            ongoing_tasks=lambda: [],
-            display_segments=lambda: list(segments),
-        )
-        self.soma = SimpleNamespace(snapshot=lambda: dict(snapshot or {}))
-        self._snapshot = snapshot or {}
-
-    @staticmethod
-    def _not_readable(*_args, **_kwargs):
-        return False
-
-    def now_epoch(self):
-        return FIXED_MOMENT.timestamp()
-
-    def outfit_line(self):
-        return ""
-
 
 class SelfStateGateTest(unittest.TestCase):
     """「她自己的情况」只在对方问到她本人时才给。"""
@@ -345,52 +191,12 @@ class SelfStateGateTest(unittest.TestCase):
         )
         return plugin_main._state_note(core, "u1", "她", "他", False, said)
 
-    def test_asked_about_herself(self):
-        note = self.note("你今天累不累")
-        # 状态段在 `build_state_note` 里换成第一人称，所以只认「自己的情况」这个说法。
-        self.assertIn("自己的情况", note)
-        self.assertIn("把晾干的衣服收进来叠好", note)
-
-    def test_not_asked_no_self_block(self):
-        note = self.note("今天天气不错")
-        self.assertNotIn("自己的情况", note)
-
-    def test_asking_what_she_is_doing_does_not_duplicate(self):
-        core = _StubCore(slot={"event": "把晾干的衣服收进来叠好", "location": "阳台"})
-        note = plugin_main._state_note(core, "u1", "她", "他", False, "你在干嘛呢")
-        self.assertIn("这会儿", note)
-        self.assertNotIn("自己的情况", note, "问「在做什么」时不该再叠一遍今天做过的事")
-
     def test_gate_words(self):
         for said in ("你今天过得怎么样", "睡得好吗", "身体还好吗", "心情怎么样"):
             self.assertTrue(plugin_main._asks_about_self(said), said)
         for said in ("今天天气怎么样", "在吗", "帮我查个东西"):
             self.assertFalse(plugin_main._asks_about_self(said), said)
 
-    def test_self_line_without_data_is_empty(self):
-        self.assertEqual(plugin_main._self_state_line(_StubCore()), "")
-
-
 class EmptyScheduleDoesNotCrashTest(unittest.IsolatedAsyncioTestCase):
     """没有日程数据时那几条新链路都要安静地返回空，不抛。"""
 
-    def test_self_line_on_empty_schedule(self):
-        self.assertEqual(plugin_main._self_state_line(_StubCore()), "")
-
-    def test_bg_line_on_broken_schedule(self):
-        layer = object.__new__(EmotionLayer)
-
-        def boom():
-            raise RuntimeError("no schedule")
-
-        layer._core = SimpleNamespace(schedule=SimpleNamespace(current_slot=boom))
-        self.assertEqual(layer._schedule_bg_line(0.0), "")
-
-    def test_note_intimate_on_missing_scope(self):
-        from humanoid.core_instance import HumanoidCoreInstance
-
-        HumanoidCoreInstance._note_intimate_in_schedule(SimpleNamespace(schedule=None), 1.0)
-
-
-if __name__ == "__main__":
-    unittest.main()

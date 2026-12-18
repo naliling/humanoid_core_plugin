@@ -56,17 +56,13 @@ CONTRACT_SCHEMA = "humanoid.contract/4"
 #: 旧契约里数字恒为真值，不能把 null 当 0。
 #: v4.0.0 再补 schedule（日程成色：来源 llm/template、闸门计数、够不够格当由头）。
 #: 只加不改：老社交层不认这个键就照旧读 day/activity，行为不变。
-#: v4.1.0 再补 ccb（亲密功能的开关与门槛）：社交层要判断「她现在是不是在场景里」，
-#: 原来只能从 user 块里猜字段；现在至少有 enabled 与四个门槛，以及判场景用的
-#: scene_idle_minutes。in_scene 是按人算的，仍在 user 块（ccb_stage/ccb_last_at/
-#: ccb_activity_at），口径见 user 块注释。
 #: v4.3.0 再补 self_view（她对自己的说法 + 她在推进的目标 + 当前专注）：社交层
 #: 以前只拿到「她此刻的身体/日程」，拿不到「她认为自己是谁、现在图什么」，于是
 #: 主动消息里的她和聊天里的她像两个人。这一块**只含角色级材料**，任何人跟她
 #: 说过的话都不在这里（层 B 留在各人自己的关系上下文里）。
 CONTRACT_CAPABILITIES = (
     "body", "feelings", "activity", "day", "ongoing", "routine",
-    "dreams", "wake", "event", "identity", "outfit", "schedule", "ccb",
+    "dreams", "wake", "event", "identity", "outfit", "schedule",
     "self_view",
 )
 
@@ -291,9 +287,6 @@ def build_contract(core: Any) -> dict[str, Any]:
         # low_info/content/needless_sleep/overlong_nap 等）；reliable 是把判据收成
         # 一句话的结论：模型现排、这次没兜底、累计兜底也没过半，才够格当由头。
         "schedule": _schedule_block(_sched, _quality, _quality_total),
-        # 亲密功能的开关与门槛（v4.1.0，只加不改）：门槛是配置项，不是写死的常量——
-        # 社交层要知道「她现在能不能进场景」，至少先知道这个功能开没开、门槛多高。
-        "ccb": _ccb_block(cfg),
         # 她对自己的说法（v4.3.0，只加不改）：稳定自我认知最多 2 条、正在推进的
         # 目标 1 行、当前专注 1 条。只读；不含任何人的对话原文。
         "self_view": _self_view_block(core, ongoing=ongoing_list),
@@ -314,7 +307,7 @@ def build_contract(core: Any) -> dict[str, Any]:
         # 契约里没有按用户的数据（1000 人时会把文件撑大）；这些路径是稳定承诺。
         #
         # v3.0.0（联动 P2-25）：原来只有 5 条，而社交层实际按结构读的用户级键有 20+ 个
-        # （ccb_*、attention、mood_tag、turn_count、base_* 等）。补齐后**注释要说实**：
+        # （attention、mood_tag、turn_count、base_* 等）。补齐后**注释要说实**：
         # 截至 autonomous_social v1.28.17，社交层并不读取/校验 `paths` 本身
         # （core_bridge.py 自认没有校验方），真正的消费点是它直接按结构读 state.json。
         # 保留并补齐是为了「只加不改」：哪天 social 接上校验，Core 这边不用再改。
@@ -340,12 +333,6 @@ def build_contract(core: Any) -> dict[str, Any]:
             # v3.0.0（联动 P2-3）：TA 说话 / 她说话分开记（只加不改）。
             "user_peer_said_at": "roles.<bid>.users.<uid>.peer_said_at",
             "user_her_said_at": "roles.<bid>.users.<uid>.her_said_at",
-            "user_ccb_done_count": "roles.<bid>.users.<uid>.ccb_done_count",
-            "user_ccb_last_at": "roles.<bid>.users.<uid>.ccb_last_at",
-            "user_ccb_satisfy": "roles.<bid>.users.<uid>.ccb_satisfy",
-            "user_ccb_stage": "roles.<bid>.users.<uid>.ccb_stage",
-            "user_ccb_turns": "roles.<bid>.users.<uid>.ccb_turns",
-            "user_ccb_aftercare_until": "roles.<bid>.users.<uid>.ccb_aftercare_until",
         },
     }
     # ─── 证据卡（v3.1.5）：由头 / 素材 ─────────────────────
@@ -384,35 +371,6 @@ def build_contract(core: Any) -> dict[str, Any]:
     contract["capabilities"] = list(CONTRACT_CAPABILITIES)
     contract["fields_hash"] = _fields_hash(contract)
     return contract
-
-
-def _ccb_block(cfg: Any) -> dict[str, Any]:
-    """亲密功能的开关与门槛（v4.1.0，只加不改）。
-
-    这些门槛本来就是配置项（ccb_libido_min / ccb_libido_rise / ccb_affection_min /
-    ccb_affection_rise / ccb_affection_deep），但此前只有 Core 自己读——社交层
-    想判断「这会儿提亲密合不合适」只能猜。现在摆在契约里，读不到就退回默认值：
-    旧 Core 没有这个块时，社交层照旧不感知（行为不变）。
-    """
-    def _num(key: str, fallback: float) -> float:
-        try:
-            return float(getattr(cfg, key, fallback))
-        except (TypeError, ValueError):
-            return float(fallback)
-
-    return {
-        "enabled": bool(getattr(cfg, "ccb", False)),
-        "libido_min": _num("ccb_libido_min", 38.0),
-        "libido_rise": _num("ccb_libido_rise", 4.0),
-        "affection_min": _num("ccb_affection_min", 50.0),
-        "affection_rise": _num("ccb_affection_rise", 8.0),
-        "affection_deep": _num("ccb_affection_deep", 75.0),
-        # 场景闲置多久算散了（与 ccb.CCB_SCENE_IDLE_SECONDS 同一个 6 小时）。
-        "scene_idle_minutes": 360,
-        # 判 in_scene 的口径（给社交层照抄）：user 块里 ccb_stage > 0 且
-        # now - (ccb_activity_at 或 ccb_last_at) < scene_idle_minutes*60。
-        "in_scene_hint": "ccb_stage>0 且 now-(ccb_activity_at or ccb_last_at)<scene_idle_minutes*60",
-    }
 
 
 def _schedule_block(

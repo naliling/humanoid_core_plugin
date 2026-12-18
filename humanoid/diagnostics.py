@@ -434,7 +434,7 @@ def _chain_pick(
 
 # ─── 跳过原因码（v3.1.4） ─────────────────────────────────────────────
 #
-# 为什么要记：humanoid 里「这一轮什么都没发生」的分支很多——安全闸挡住 ccb、
+# 为什么要记：humanoid 里「这一轮什么都没发生」的分支很多——安全闸挡住某类内容、
 # 冷却期、每日上限、注入块拼不出内容、后台任务在收到停止信号后不再起……它们
 # 全都只是 `return None` / `return ""`，日志里一个字都没有。用户看到的现象是
 # 「她今天好像不太理我」，而排查时没有任何线索。
@@ -453,10 +453,6 @@ REASON_LABELS = {
     "closing_silence": "收尾静默：对方只是重复道别，这轮没再回",
     "closing_prompt": "收尾提示：跳不过模型，只提醒她别再追一句",
     "inject_empty": "本轮没有可注入的背景",
-    "ccb_safety_blocked": "CCB 被安全策略挡下（低龄/血缘人设）",
-    "ccb_not_qualified": "CCB 的好感或欲望没到门槛",
-    "ccb_cooldown": "CCB 还在冷却",
-    "ccb_daily_cap": "CCB 今日次数已用完",
     "input_state_unsupported": "「正在输入」不支持这个会话",
     "background_after_stop": "停止后仍有后台任务被拉起",
     "opportunity_used": "本轮把具体可提的事递进了上下文（带出处与时效）",
@@ -469,7 +465,7 @@ REASON_LABELS = {
 
 # 证据卡三码是「每轮都会记一次」的状态码（有卡 / 全过期 / 一张都没有），
 # 不是「这轮跳过了什么」：混进 reason_report 的 top 会让它们凭条数长期霸榜，
-# 把真正让她不回话的原因（CCB 冷却、收尾静默……）挤下去。所以它们照样进环、
+# 把真正让她不回话的原因（冷却、收尾静默……）挤下去。所以它们照样进环、
 # 照样有中文文案，只是默认不参与跳过原因排名——要看就传 include_context=True。
 CONTEXT_CODES = frozenset({
     "opportunity_used",
@@ -665,7 +661,6 @@ def build_report(
     role_id: str = "",
     failed_loops: dict[str, float] | None = None,
     weather_status: dict[str, Any] | None = None,
-    ccb_status: dict[str, Any] | None = None,
     self_view_status: dict[str, Any] | None = None,
 ) -> str:
     """诊断报告。**任何一处取值/格式化炸了都不能让这条命令整体报错**。
@@ -690,7 +685,6 @@ def build_report(
             role_id=role_id,
             failed_loops=failed_loops,
             weather_status=weather_status,
-            ccb_status=ccb_status,
             self_view_status=self_view_status,
         )
     except Exception as exc:  # noqa: BLE001 - 兜底就是为了诊断页还能打开
@@ -718,7 +712,6 @@ def _build_report_body(
     role_id: str = "",
     failed_loops: dict[str, float] | None = None,
     weather_status: dict[str, Any] | None = None,
-    ccb_status: dict[str, Any] | None = None,
     self_view_status: dict[str, Any] | None = None,
 ) -> str:
     available = resolver.available_ids()
@@ -922,27 +915,6 @@ def _build_report_body(
         lines.append(
             "- 只含她自己的材料（自己的动作、决定、日程）；"
             "与任何人的对话不进这一层，只留在那个人自己的关系上下文里"
-        )
-
-    lines += ["", "【亲密状态】"]
-    ccb = ccb_status or {}
-    if not cfg.ccb:
-        lines.append("- 已关闭（ccb=false）：不会进入亲密情境，也不会写这类记忆")
-    elif not ccb:
-        lines.append("- 已开启，但状态读不出来（不影响聊天）")
-    else:
-        lines.append(
-            f"- 门槛：亲近欲 {cfg.ccb_libido_min:.0f} 起（连续状态，涨幅不再作为准入门槛；"
-            f"好感 {cfg.ccb_affection_min:.0f}/{cfg.ccb_affection_deep:.0f} 只影响深度与主动度）"
-        )
-        lines.append(
-            f"- 档案 {int(ccb.get('users', 0) or 0)} 人：场景中 {int(ccb.get('in_scene', 0) or 0)}，"
-            f"余韵 {int(ccb.get('aftercare', 0) or 0)}"
-        )
-        lines.append(f"- 最近一次：{ccb.get('last_text') or '还没有过'}")
-        lines.append(
-            f"- 待写回记忆：{int(ccb.get('queue', 0) or 0)} 条"
-            "（普通消息到达时写；失败会退避后重试，不会丢）"
         )
 
     lines += ["", "【Token 预算】"]

@@ -17,7 +17,6 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from humanoid import ccb
 from humanoid.config import HumanoidConfig
 from humanoid.services.mood import MoodService
 from humanoid.sibling_chat import SiblingChatGuard
@@ -25,7 +24,7 @@ from humanoid.sibling_chat import SiblingChatGuard
 from .fakes import RecordingLogger
 from .test_main_integration import SKIP_REASON, main_module
 from .test_services import TZ, build_store, cfg, FrozenClock  # noqa: F401
-from .test_v2286_scene import _core
+from .ccb_free_helpers import _core
 
 
 class SiblingGuardConfigTest(unittest.TestCase):
@@ -97,29 +96,6 @@ class SiblingGuardClockTest(unittest.TestCase):
             "护栏的时间戳必须用单调时钟（墙钟回拨会让额度永久用完），"
             "并且额度要带会话（否则一个群聊满，另一个群也静默）",
         )
-
-
-class CcbDepthWarnTest(unittest.TestCase):
-    """配置 F3：长度够不到上限时，启动日志必须说清楚，而不是面板静默无效。"""
-
-    def test_unreachable_over_depth_is_reported(self):
-        core = _core(ccb_partner_length_cm=5.0, ccb_body_depth_cap_cm=14.0)
-        self.assertFalse(ccb.depth_reachable(5.0, 14.0))
-        core.ccb_partner("u1")
-        text = core._log.text("warning")
-        self.assertIn("过深", text)
-        self.assertIn("永远到不了", text)
-
-    def test_reachable_over_depth_is_silent(self):
-        core = _core(ccb_partner_length_cm=15.0, ccb_body_depth_cap_cm=14.0)
-        self.assertTrue(ccb.depth_reachable(15.0, 14.0))
-        core.ccb_partner("u1")
-        self.assertNotIn("永远到不了", core._log.text("warning"))
-
-    def test_helpers_tolerate_bad_values(self):
-        self.assertEqual(ccb.max_depth_cm("坏值"), 0.0)
-        self.assertEqual(ccb.max_depth_cm(-3), 0.0)
-        self.assertFalse(ccb.depth_reachable(0.0, 14.0))
 
 
 class MoodRetentionWarnTest(unittest.TestCase):

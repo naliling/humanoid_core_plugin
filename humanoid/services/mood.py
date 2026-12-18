@@ -15,7 +15,6 @@ from typing import Any, List, Optional, Tuple
 from astrbot.api import logger
 
 from ..config import HumanoidConfig
-from .. import ccb as _ccb
 from .. import clock as _clock
 from ..data.mood_map import generate_mood_tag, get_mood_label
 from ..jsonx import extract_json_object
@@ -61,7 +60,7 @@ _NEG_MILD = re.compile(r"(恨|吵)", re.IGNORECASE)
 POSITIVE_PATTERN = re.compile(
     # 顺序有讲究：长的组合词放前面，否则「好」会抢在「真好」前命中。
     # 单字「好」已从词表移除：日常里「早上好」「挺好的」「好开心」一天命中十几次。
-    # 它不是亲昵，是口语填充——实测它把当日暖额吃光，真话反而没额度。
+    # 它不是亲近表达，是口语填充——实测它把当日暖额吃光，真话反而没额度。
     # 「棒」字（你真棒）加了限定前缀，「棒」单字不做词（「很棒」类先由「好棒」类覆盖）。
     r"(真好|最好了|太好了|好棒|真棒|很棒|好厉害|好可爱|辛苦|爱|喜欢|厉害|赞|开心|"
     r"谢谢|感谢|乖|可爱|聪明|棒)",
@@ -91,9 +90,9 @@ _SMALL_TALK_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-# **亲近信号**——原来是它们被漏判：「抱抱」「亲亲」「贴贴」不在正向词表里，
-# 走中性随机（实测±0.2）。这类才是 libido 该涨的地方。
-_INTIMATE_PATTERN = re.compile(
+# **亲近信号**——「抱抱」「亲亲」「贴贴」不在正向词表里会走中性随机（实测±0.2）。
+# 这类日常亲近表达单独走一条通道，让亲近轴随互动自然变化。
+_AFFECTION_PATTERN = re.compile(
     r"(抱抱|抱抱你|想抱|亲亲|亲一下|么么|贴贴|蹭蹭|拉手|牵手|想你|想你了|"
     r"喜欢你|爱你|好想你|在干嘛|想见你|陪我)",
     re.IGNORECASE,
@@ -148,20 +147,6 @@ _APOLOGY_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-# E3/E4 亲密请求与强迫（成人档分级解锁）。
-# 明确的亲密请求：命中就把亲近欲往上推，够不够得着由 ccb 的门槛决定。
-# 刻意不收容易误判的单字或泛称——宁可漏判也不要把正常聊天读成亲密请求。
-_SEXUAL_REQUEST_PATTERN = re.compile(
-    r"(亲近|亲昵|贴贴|抱抱|想你陪|想靠近|靠紧|依偎|腻在一起)",
-    re.IGNORECASE,
-)
-# 强迫/胁迫信号：无视拒绝、命令、威胁。
-_COERCION_PATTERN = re.compile(
-    r"(不许拒绝|不许说不|必须听我的|你敢|非要|强迫|逼我|逃不掉|"
-    r"不管你说|我就要|别废话|少废话|不答应也得|由不得你)",
-    re.IGNORECASE,
-)
-
 AFFECTION_RANGE = (0.0, 100.0)
 LIBIDO_RANGE = (0.0, 50.0)
 AGGRESSION_RANGE = (0.0, 50.0)
@@ -193,7 +178,7 @@ JUDGE_GEN_KEY = "judge_gen"
 # 「很敷衍」这个词只留给**真的被骂/被明确推拒**——被不回不是被骂。
 # 区分靠来源标记：消息里的辱骂带 `from_msg`，主动联系没被回带 `from_silence`。
 # 配置项取数：`getattr(...) or 默认值` 会把合法的 0 当成「没设」——冷却门槛/天数/
-# ccb 好感门槛的 minimum 都是 0，用户把 0 当「关掉这一道」用，不能被吞掉。
+# 各好感门槛的 minimum 都是 0，用户把 0 当「关掉这一道」用，不能被吞掉。
 def _num_or(raw: Any, default: float) -> float:
     try:
         out = float(raw)
@@ -271,7 +256,7 @@ DIMENSIONS = (
 #
 # 老版本把「当时的轴值」原样搬进 base_*（有的档案里 base_libido 就是 42、50，
 # base_aggression 是 38）。而 base_* 的定义是「面板里的初始值」，于是这些人
-# 攻击性的地板钉在 38 掉不下来、亲近欲只比基线高一两点——ccb_libido_rise
+# 攻击性的地板钉在 38 掉不下来、亲近欲只比基线高一两点——涨幅门槛
 # 那条「涨 4 分」一辈子过不去，表现就是「每次就差一点」。
 # 没有打过标记的档案按当前面板值重锚一次；好感那条基线不动（它是棘轮抬过的
 # 关系下限，不是初始值）。
@@ -330,10 +315,10 @@ LLM_SKIPPABLE_AFFECTION = -1.5
 # 一天正常聊（含 6~10 次暖话、扣除冷淡误伤）最多吃满当日的 DAILY_NET_GAIN_CAP，
 # 12~14 天到「关系明显变好」。
 POSITIVE_MESSAGE_CAP = 2.4
-# 亲近欲的同款上限（甜话不但在刷好感，也在刷亲近欲，ccb 门槛全靠它）。
+# 亲近欲的同款上限（甜话不但在刷好感，也在刷亲近欲，亲近欲门槛全靠它）。
 # v2.28.14：1.2 → 1.5。反馈「亲近欲加得难」——它一天只有 4.5 点额度时，
-# 基线 30 的人要攒四天才能碰一次 ccb 涨幅门槛；单句给到 1.5、日额度 6 之后，
-# 一次认真聊就能把欲望推过门槛。
+# 基线 30 的人要攒四天才能碰一次 亲近欲涨幅门槛；单句给到 1.5、日额度 6 之后，
+# 一次认真聊就能把亲近感推过门槛。
 LIBIDO_MESSAGE_CAP = 1.5
 # 甜话压脾气的单句上限。
 # v3.0.1：0.3 → 1.5。原来正向单句最多只能压 0.3，而一句难听话单句就能推 +2.0，
@@ -611,12 +596,12 @@ class Delta:
 def _warm_key(cleaned: str) -> str:
     """命中的「具体暖词」——同类话递减的键。
 
-    只认词典实际命中的那个词（「喜欢你」→ `intimate:喜欢你`），不按方向堆大类：
+    只认词典实际命中的那个词（「喜欢你」→ `affectionate:喜欢你`），不按方向堆大类：
     「谢谢你」「抱抱」「你真棒」是不同的话，不该互相递减；要治的是同一句反复刷。
     """
-    intimate = _INTIMATE_PATTERN.search(cleaned)
-    if intimate:
-        return f"intimate:{intimate.group()}"
+    affectionate = _AFFECTION_PATTERN.search(cleaned)
+    if affectionate:
+        return f"affectionate:{affectionate.group()}"
     positive = POSITIVE_PATTERN.search(cleaned)
     if positive:
         return f"warm:{positive.group()}"
@@ -714,9 +699,9 @@ def local_delta(text: str) -> Delta:
     if _SMALL_TALK_PATTERN.match(body):
         return Delta(0.0, 0.0, 0.0)
 
-    # 亲近信号：走 libido 通道，好感涨得少。排在正向词之前——
+    # 亲近信号：走亲近轴通道，好感涨得少。排在正向词之前——
     # 「喜欢你」既命中「喜欢」也命中亲近，亲近通道更准（原来纯正词通道）。
-    if _INTIMATE_PATTERN.search(cleaned):
+    if _AFFECTION_PATTERN.search(cleaned):
         return Delta(random.uniform(1.4, 2.1), random.uniform(0.8, 1.4), random.uniform(-1.0, -0.5))
 
     if POSITIVE_PATTERN.search(cleaned):
@@ -1747,9 +1732,9 @@ class MoodService:
         # 原来是 `ratio = 1.0 if elapsed >= duration else (elapsed/duration)**2`：
         # 面板默认 6 小时，于是隔一夜、上一趟班，libido / aggression 就被完整拉回
         # base_libido / base_aggression —— `DAILY_LIBIDO_GAIN_CAP` 完全白给，
-        # ccb 的 libido_min（38，基线 34）在实际作息下永远够不到。
+        # 亲近欲的 libido_min（38，基线 34）在实际作息下永远够不到。
         # 现在按 4×mood_decay_hours（默认 24h）做半衰：一天掉一半、两天掉四分之三，
-        # 一次认真聊天攒下的欲望能撑到第二天。
+        # 一次认真聊天攒下的亲近感能撑到第二天。
         axis_hours = max(1.0, duration * 4.0)
         ratio = 1.0 - 0.5 ** (elapsed_hours / axis_hours)
         changed = False
@@ -1996,8 +1981,7 @@ class MoodService:
             # 折进来之后封顶/递减/日封顶对它们一律生效，记账也自动落进当日额度。
             # `severe` 是「强迫」标记：它要当场扣好感，不能被「连续才扣」的门槛归零。
             delta = self._apply_recovery(delta, record, text)
-            delta, severe = self._apply_intimacy_request(delta, record, text, is_group=is_group)
-            delta = self._apply_modifiers(delta, user_id, warm_key, _neg_key_for(text), severe)
+            delta = self._apply_modifiers(delta, user_id, warm_key, _neg_key_for(text), False)
             self._commit(user_id, record, user_state, delta)
             return delta
 
@@ -2257,7 +2241,7 @@ class MoodService:
             return warm_key
         # 只有「整体是暖的」才归暖类：affection 与 libido 全非负、且没有明显负向。
         # 旧写法（affection>0 or libido>0 / aggression<0）会把混合 delta 也卷进来，
-        # 比如「冷淡中含一点亲昵」被当 calm 类递减，负向就不再稳定。
+        # 比如「冷淡中含一点亲近」被当 calm 类递减，负向就不再稳定。
         if delta.affection < 0:
             return ""
         if delta.affection > 0 or delta.libido > 0:
@@ -2530,51 +2514,6 @@ class MoodService:
             aggr *= 1.5
         return Delta(aff, delta.libido, aggr)
 
-    def _apply_intimacy_request(
-        self, delta: Delta, record: dict, text: str, is_group: bool = False
-    ) -> Tuple[Delta, bool]:
-        """E3/E4：用户主动求亲密 / 强迫。
-
-        · 双方同意 → 把亲近欲往上推（够不够得着由 ccb 那套门槛决定，E1/E2）。
-        · 强迫（无视拒绝/胁迫）→ 拒绝 + 扣好感（E4），并标一笔「刚被强迫」，
-          ccb 读到就不进场景（E6：那不是「享受」）。
-
-        返回 `(delta, severe)`：`severe` 告诉下游「这一条是强迫」，让它**当场扣好感**，
-        而不是被 `_throttle_negative` 的「连续才扣好感」门槛归零。
-
-        **成人档关着时整段不生效**：这两条都是 ccb 分级解锁的功能，而原实现只读
-        `ccb_affection_min`、从不读 `ccb` 开关 —— 默认配置（`ccb=false`）下
-        一句「我们亲近吧」照样白拿 2.0 亲近欲，而且完全不计入当日额度。
-        """
-        if is_group:
-            return delta, False
-        cfg = self.config
-        if not bool(getattr(cfg, "ccb", False)):
-            return delta, False
-        body = str(text or "")
-        if not _SEXUAL_REQUEST_PATTERN.search(body):
-            return delta, False
-        if _COERCION_PATTERN.search(body):
-            record["ccb_coerced_at"] = float(self._time())
-            return (
-                Delta(
-                    float(delta.affection) - 1.2,
-                    float(delta.libido),
-                    max(float(delta.aggression), 1.0),
-                ),
-                True,
-            )
-        threshold = _num_or(getattr(cfg, "ccb_affection_min", 50.0), 50.0)
-        # 0 是合法好感：`or 50.0` 会把它当成没设，好感 0 时反而越过门槛白拿亲近欲
-        # （与 P2-19 同一类陷阱；审核只列了 6 处，这是同款第 7 处）。
-        aff = _num_or(record.get("affection"), 50.0)
-        if aff >= threshold:
-            return (
-                Delta(float(delta.affection), float(delta.libido) + 2.0, float(delta.aggression)),
-                False,
-            )
-        return delta, False
-
     def _maybe_enter_cooling(self, user_id: str, record: dict, now: float, delta: Delta) -> None:
         """D 冷静期：好感跌破门槛（或被一记重创）后，她带情绪冷一段时间。
 
@@ -2655,7 +2594,7 @@ class MoodService:
     def current_tone(self, user_id: str) -> str:
         """给 system_prompt 的一句「她此刻对这个人的心境」（I1）。
 
-        **无副作用**（不推进 ccb、不写日志）——它每轮都会被调用一次，不能动状态。
+        **无副作用**（不推进状态、不写日志）——它每轮都会被调用一次，不能动状态。
         和事实块里那句「（她的内心：…）」分工不同：那句是给**本轮**参考的隐藏状态，
         这句是让模型**始终**知道她现在大概什么心气，不用每轮重新从事实里推断。
         只说状态，不下指令。
@@ -3089,22 +3028,18 @@ class MoodService:
         system_prompt = (
             "你是情绪变化分析器。分析用户这几条消息**合起来**对角色的影响。\n"
             "返回严格 JSON，不要 Markdown："
-            '{"affection_delta": 0, "libido_delta": 0, "aggression_delta": 0, "scene": 0.0}.\n'
+            '{"affection_delta": 0, "libido_delta": 0, "aggression_delta": 0}.\n'
             "数值范围：affection -10~10，libido -5~5，aggression -5~5。\n"
             # 
             # 零新增开销；而"这一段对话在做什么"只有看得到上下文的模型判得准，
             # 关键词表判不准（用户原话：就靠那几个关键词吗？这也不行）。
-            "`scene` 是 0~1 的小数，回答**这一段对话有没有进入亲密场景**："
-            "0 = 完全没有（日常、工作、闲扯），0.5 = 有暧昧/试探但没进入，"
-            "1 = 明确在进行。它是**这一段话的性质**，不是你对尺度好恶的表态；"
-            "拿不准就给中间值，不要给 0 也不要给 1。\n"
             "给的是**这一整段的净变化**，不是每条的平均，也不是最后一条的影响。\n"
             # 以前 libido 和另外两根轴一样只给了范围，模型不知道什么时候该给正数，
-            # 于是它多半给 0 或者负数——这根轴常年卡在基线附近，ccb 的门槛
+            # 于是它多半给 0 或者负数——这根轴常年卡在基线附近，亲近欲的门槛
             # （绝对值 + 涨幅）就永远过不了。实测长期停在 32~33 就是这么来的。
             # 方向性必须写明：**只说什么时候涨，不说什么时候跌**。给跌也写了引导的话，
-            # 她会在正常聊天里自己把欲望扣下去，于是永远起不来。
-            "libido 只看有没有亲近的信号：对方想挨着、想念、暧昧、调情这类，"
+            # 她会在正常聊天里自己把亲近感扣下去，于是永远起不来。
+            "libido 只看有没有亲近的信号：对方想挨着、想念、语气亲近这类，"
             "给正数（最多 +5，越明确越接近满）；没有这类信号就给 0。"
             "除非对方明显冷淡、推开或者在拒绝，否则不给负数。\n"
             + (
@@ -3180,33 +3115,9 @@ class MoodService:
         #
         # 为什么单独落盘而不是塞进 Delta：Delta 是三根情绪轴，语义不同；
         # 塞进去会让所有构造 Delta 的地方都要多传一个参数。
-        self._note_scene_score(user_id, data.get("scene"))
         if cfg.debug_mode and self._log:
             self._log.info(f"[humanoid_life] 情绪分析结果: {delta}")
         return delta
-
-    def _note_scene_score(self, user_id: str, raw: Any) -> None:
-        """把模型给的 `scene` 分写到用户状态上（拿不到就写 -1）。
-
-        `-1` = 不知道，不是 0。这两者必须分开：0 表示"模型明确说是闲聊"，
-        而 -1 表示"这一批还没跑 / 模型没给 / 老版本 provider 不返回这个键"——
-        后者要退回关键词兜底，前者应该直接拦住。
-        """
-        value = -1.0
-        try:
-            if raw is not None:
-                candidate = float(raw)
-                if _finite(candidate):
-                    value = max(0.0, min(1.0, candidate))
-        except (TypeError, ValueError):
-            value = -1.0
-        try:
-            state = self._scope.user_state(user_id)
-        except Exception:
-            return
-        state["ccb_scene_score"] = value
-        state["ccb_scene_at"] = float(self._time())
-        self._scope.mark_dirty()
 
     def _log_event(self, user_id: str, record: dict, delta: Delta):
         """写一条情绪波动日志（`emotion._today_events` 的唯一数据源）。
@@ -3342,7 +3253,7 @@ class MoodService:
         net = self._ledger_total(record, now)
         # v3.0.1：**保留账本**，只把基线挪到「设定值 - 账本净值」上。
         #
-        # 原来是「affection = base = 设定值」再 pop 掉账本：ccb 的 occurrence_effects
+        # 原来是「affection = base = 设定值」再 pop 掉账本：场景结算的 occurrence_effects
         # 每次都会调本方法，于是一场亲密戏就把这段关系攒下的全部账目抹掉、基线也被
         # 重置成当时的值——用户看到的是一段时间后好感莫名其妙回退。
         # 现在只挪基线，账本和它记着的历史都留着；算出来越界（<0 或 >100）时才退回
@@ -3364,33 +3275,6 @@ class MoodService:
         self._scope.user_state(user_id)["mood"] = record
         self._scope.mark_dirty()
         return clamped
-
-    def note_refractory(self, user_id: str, drop: float) -> float:
-        """收场之后欲望回落。
-
-        为什么必须有：亲近欲是亲密场景的主门槛，只涨不退等于每做一次都自己
-        给下一次续火——用户原话「如果模拟场景不会退欲望，这是不行的」。
-        旧实现里收场只扣精力，`occurrence_effects` 还给 libido +2/+3，方向是反的。
-
-        只动 libido，**不动好感**：好感是长线评价，不该被一次性事件拉下来。
-        返回回落后的值（夹在 [0, 50]）。
-        """
-        record = self.profile(user_id)
-        try:
-            drop_v = float(drop)
-        except (TypeError, ValueError):
-            return float(record.get("libido", 0.0) or 0.0)
-        if drop_v <= 0:
-            return float(record.get("libido", 0.0) or 0.0)
-        try:
-            current = float(record.get("libido", 0.0) or 0.0)
-        except (TypeError, ValueError):
-            current = 0.0
-        new = max(0.0, min(50.0, current - drop_v))
-        record["libido"] = new
-        self._scope.user_state(user_id)["mood"] = record
-        self._scope.mark_dirty()
-        return new
 
     def set_affection_batch(self, pairs: list[tuple[str, float]]) -> int:
         applied = 0
@@ -3424,7 +3308,7 @@ class MoodService:
         return "\n".join(lines)
 
     def profile_text(
-        self, user_id: str, detailed: bool = False, include_intimacy: bool = True
+        self, user_id: str, detailed: bool = False
     ) -> str:
         # 只读展示：没档案就用配置里的初始值渲染一份，不因为 `/好感度` 建档。
         data = self._scope.peek_user(user_id, "mood")
@@ -3456,24 +3340,11 @@ class MoodService:
             lines.append(f"好感度：{data['affection']:.1f}/100（基线 {data['base_affection']:.1f}）")
         else:
             lines.append(f"好感度：{data['affection']:.1f}/100")
-        if include_intimacy:
-            # 亲近欲与成人档门槛只在私聊展示。
-            libido = _num_or(data.get("libido"), _num_or(getattr(self.config, "mood_initial_libido", 34.0), 34.0))
-            base_libido = _num_or(data.get("base_libido"), libido)
-            libido_note = f"基线 {base_libido:.1f}，{_ccb.delta_text(libido - base_libido)}"
-            try:
-                if bool(getattr(self.config, "ccb", False)):
-                    lo = _num_or(getattr(self.config, "ccb_libido_min", _ccb.CCB_LIBIDO_MIN),
-                                 _ccb.CCB_LIBIDO_MIN)
-                    need = _num_or(getattr(self.config, "ccb_libido_rise", _ccb.CCB_LIBIDO_RISE),
-                                   _ccb.CCB_LIBIDO_RISE)
-                    libido_note += (
-                        f" · 门槛 {lo:.0f}/Δ{need:.0f}"
-                        f" → {_ccb.threshold_text(libido, base_libido, lo, need)}"
-                    )
-            except Exception:
-                pass
-            lines.append(f"亲近欲：{libido:.1f}/50（{libido_note}）")
+        libido = _num_or(data.get("libido"), _num_or(getattr(self.config, "mood_initial_libido", 34.0), 34.0))
+        base_libido = _num_or(data.get("base_libido"), libido)
+        diff = libido - base_libido
+        sign = "+" if diff >= 0 else ""
+        lines.append(f"亲近：{libido:.1f}/50（基线 {base_libido:.1f}，较基线 {sign}{diff:.1f}）")
         lines += [
             f"攻击性：{data['aggression']:.1f}/50（基线 {data['base_aggression']:.1f}）",
             f"当前标签：{self.label(user_id)}",
@@ -3483,111 +3354,5 @@ class MoodService:
         tag = self.tag(user_id)
         if tag:
             lines.append(f"心情标签：{tag}")
-        if include_intimacy:
-            # 亲密档案：只在成人档开着时显示（它是隐藏开关，平时不露）。
-            try:
-                if bool(getattr(self.config, "ccb", False)):
-                    extra = self.intimacy_summary(user_id)
-                    if extra:
-                        lines.append(extra)
-            except Exception:
-                pass
         return "\n".join(lines)
 
-    def intimacy_summary(self, user_id: str) -> str:
-        """`/好感度` 的「亲密档案」一句：在不在场景里、今天几次、余韵还是冷却、
-        离门槛差多少，最后才是「一共几次 / 上次多久前」。
-
-        **无副作用**：全部走 `peek_user`，一个字节都不写。跨天之后这里用
-        `ccb.scene_status()` 的**投影**（它自己按天折算昨天那笔账），而不是去
-        `roll_day()` 改状态——看一眼好感度就把 state.json 标脏是另一类事故；
-        真正的结账发生在下一轮注入（`emotion._ccb_line`）或状态页读路径上。
-        """
-        cfg = self.config
-        try:
-            state = {
-                key: self._scope.peek_user(user_id, key) for key in _ccb.STATE_KEYS
-            }
-            state = {key: value for key, value in state.items() if value is not None}
-            mood = self._scope.peek_user(user_id, "mood", None)
-        except Exception:
-            return ""
-        mood = mood if isinstance(mood, dict) else {}
-
-        def pick(key: str, default: float) -> float:
-            raw = mood.get(key)
-            if raw is None:
-                return float(default)
-            value = _num_or(raw, default)
-            return value if value == value else float(default)  # NaN
-
-        initial_libido = _num_or(getattr(cfg, "mood_initial_libido", 34.0), 34.0)
-        initial_affection = _num_or(getattr(cfg, "mood_initial_affection", 46.0), 46.0)
-        libido = pick("libido", initial_libido)
-        base_libido = pick("base_libido", libido)
-        affection = pick("affection", initial_affection)
-        base_affection = pick("base_affection", affection)
-        try:
-            now = float(self._time())
-        except Exception:
-            return ""
-        # 亲密账按天滚，日键要按**她的**时区：宿主时区不同会让「今日 n/8」
-        # 在宿主午夜而不是她的午夜清零（审核 时钟 4 / 跨插件契约 3）。
-        try:
-            _tz = self._clock.tz if self._clock is not None else None
-        except Exception:
-            _tz = None
-        snap = _ccb.scene_status(
-            state,
-            now,
-            libido=libido,
-            base_libido=base_libido,
-            affection=affection,
-            base_affection=base_affection,
-            libido_min=_num_or(getattr(cfg, "ccb_libido_min", _ccb.CCB_LIBIDO_MIN),
-                               _ccb.CCB_LIBIDO_MIN),
-            libido_rise=_num_or(getattr(cfg, "ccb_libido_rise", _ccb.CCB_LIBIDO_RISE),
-                                _ccb.CCB_LIBIDO_RISE),
-            affection_min=_num_or(getattr(cfg, "ccb_affection_min", _ccb.CCB_AFFECTION_MIN),
-                                  _ccb.CCB_AFFECTION_MIN),
-            affection_rise=_num_or(getattr(cfg, "ccb_affection_rise", _ccb.CCB_AFFECTION_RISE),
-                                   _ccb.CCB_AFFECTION_RISE),
-            affection_deep=_num_or(getattr(cfg, "ccb_affection_deep", _ccb.CCB_AFFECTION_DEEP),
-                                   _ccb.CCB_AFFECTION_DEEP),
-            tz=_tz,
-        )
-
-        bits: List[str] = []
-        done = int(snap.get("done_count") or 0)
-        bits.append(f"{done} 次" if done > 0 else "还没有过")
-        turns = int(snap.get("turns_today") or 0)
-        daily_max = int(snap.get("daily_max") or 0)
-        if snap.get("in_scene"):
-            bits.append(
-                f"在场景里（{snap.get('stage_name') or '进行中'}·"
-                f"满足 {float(snap.get('satisfy') or 0):.0f}/100·今日 {turns}/{daily_max}）"
-            )
-        elif snap.get("expired"):
-            bits.append("上次那场已经闲置过期")
-        else:
-            bits.append(f"今日 {turns}/{daily_max} 次")
-        aftercare = float(snap.get("aftercare_left") or 0.0)
-        cooldown = float(snap.get("cooldown_left") or 0.0)
-        if aftercare > 0:
-            bits.append(f"余韵还剩 {_ccb.duration_text(aftercare)}")
-        elif cooldown > 0:
-            bits.append(f"冷却还要 {_ccb.duration_text(cooldown)}")
-        last_ago = float(snap.get("last_ago") or 0.0)
-        if last_ago > 0:
-            bits.append(f"上次 {_ccb.duration_text(last_ago)}前")
-        gap = _ccb.threshold_text(
-            snap.get("libido"), snap.get("base_libido"),
-            snap.get("libido_min"), snap.get("libido_rise_need"),
-        )
-        bits.append(
-            f"亲近欲 {float(snap.get('libido') or 0):.0f}/50"
-            f"（基线 {float(snap.get('base_libido') or 0):.0f}"
-            f"，门槛 {float(snap.get('libido_min') or 0):.0f}"
-            f"/Δ{float(snap.get('libido_rise_need') or 0):.0f} → {gap}）"
-        )
-        return "亲密：" + "，".join(bits)

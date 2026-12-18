@@ -122,35 +122,6 @@ class HumanoidEngine:
             except Exception:  # noqa: BLE001
                 weather_status = None
 
-        # 亲密场景（CCB）只看数字：不建档案、不推进状态机、不写任何键。
-        ccb_status = None
-        try:
-            now_ts = float(core.clock.timestamp())
-            users = list(core.scope.all_user_ids())
-            in_scene = 0
-            aftercare = 0
-            last_at = 0.0
-            for uid in users:
-                stage = float(core.scope.peek_user(uid, "ccb_stage", 0.0) or 0.0)
-                if stage > 0:
-                    in_scene += 1
-                until = float(core.scope.peek_user(uid, "ccb_aftercare_until", 0.0) or 0.0)
-                if until > now_ts:
-                    aftercare += 1
-                seen = float(core.scope.peek_user(uid, "ccb_last_at", 0.0) or 0.0)
-                if seen > last_at:
-                    last_at = seen
-            ccb_status = {
-                "enabled": bool(getattr(self.config, "ccb", False)),
-                "users": len(users),
-                "in_scene": in_scene,
-                "aftercare": aftercare,
-                "last_text": core.clock.local(last_at).strftime("%Y-%m-%d %H:%M") if last_at > 0 else "",
-                "queue": len(getattr(core, "_intimacy_memory_queue", []) or []),
-            }
-        except Exception:  # noqa: BLE001 - 诊断自己不能因为这个崩
-            ccb_status = None
-
         # 她的自我（v4.3.0）：只统计条数，不导出原文（诊断会被转图发出去）。
         self_view_status = None
         try:
@@ -179,7 +150,6 @@ class HumanoidEngine:
             # 但日程/情绪/天气/社交都不再自己跑——不写进面板，用户只能去翻日志。
             failed_loops=self._failed_loops(),
             weather_status=weather_status,
-            ccb_status=ccb_status,
             self_view_status=self_view_status,
         )
 

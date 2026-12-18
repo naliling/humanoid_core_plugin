@@ -1,11 +1,10 @@
-"""角色级自我认知（SelfModel）：她对自己的看法，和她对自己私生活的主权。
+"""角色级自我认知（SelfModel）：她对自己的看法。
 
 为什么单独一层：
 - 人格文件（persona）是别人写给她的设定，只读，不许被覆盖；
 - psyche 是「她对每个用户的印象与心事」，按 user_id 分文件；
 - 这一层是「她本人」：跨用户、跨场景都成立的部分 —— 自我看法 / 偏好 / 信念 /
-  能力 / 变化 / 矛盾，以及 private_life（身体自主、私生活偏好、欲望节奏、
-  独处需求、亲密边界、对不同人的亲密权限、事后余韵与恢复）。
+  能力 / 变化 / 矛盾。
 
 落盘位置：roles[role]["self"]["self_model"]（角色级，不按 user 拆）。
 经历流水账不在这里（见 experience.py 的独立 jsonl）。
@@ -62,16 +61,6 @@ STATUS_RETIRED = "retired"
 STATUSES: Tuple[str, ...] = (
     STATUS_CANDIDATE, STATUS_STABLE, STATUS_DISPUTED, STATUS_RETIRED,
 )
-
-# private_life 的欲望节奏档位（不是数值阈值，只是她自己的性子）
-PACES: Tuple[str, ...] = ("slow", "steady", "eager")
-_PACE_WEIGHT: Dict[str, float] = {"slow": 0.28, "steady": 0.5, "eager": 0.78}
-
-# 此刻倾向
-ORIENT_APPROACH = "approach"
-ORIENT_NEUTRAL = "neutral"
-ORIENT_ALONE = "alone"
-ORIENTS: Tuple[str, ...] = (ORIENT_APPROACH, ORIENT_NEUTRAL, ORIENT_ALONE)
 
 DEFAULT_MAX_ENTRIES = 240
 DEFAULT_MAX_HISTORY = 160
@@ -160,7 +149,7 @@ class SelfEntry:
     first_seen: float = 0.0
     last_seen: float = 0.0
     revision: int = 1
-    scope: str = "global"           # global | private_life | body
+    scope: str = "global"           # global | body
     sensitive: bool = False
     role_id: str = ""               # 桶收拢时用来判归属，缺省/不匹配的条目会被忽略
     last_shown_at: float = 0.0      # 注入轮换用，不是「最后修改」
@@ -234,330 +223,6 @@ class SelfEntry:
         return added
 
 
-# ────────────────────────── 私生活层 ──────────────────────────
-
-
-@dataclass
-class Consent:
-    """private_life 给 CCB 的一票：她想不想、能到哪、为什么。
-
-    只回答「她自己那侧」，不管安全 / 是否同意 / 场景状态 —— 那些仍归 CCB。
-    """
-
-    allowed: bool = False
-    stage_cap: int = 0
-    reason: str = ""
-    readiness: float = 0.0
-    orientation: str = ORIENT_NEUTRAL
-    recovery_left: float = 0.0
-    grant_level: int = 0
-    derived: bool = False
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "allowed": self.allowed,
-            "stage_cap": int(self.stage_cap),
-            "reason": self.reason,
-            "readiness": round(float(self.readiness), 3),
-            "orientation": self.orientation,
-            "recovery_left": round(float(self.recovery_left), 1),
-            "grant_level": int(self.grant_level),
-            "derived": bool(self.derived),
-        }
-
-
-@dataclass
-class PrivateLife:
-    """她的身体自主与私生活主权（角色级，不按 user 拆）。
-
-    三件事分开记：
-    - pace / solitude_need / aftercare_need / intimacy_prefs / boundaries：她是什么样；
-    - orientation（此刻想被靠近还是想独处）+ 有效期：此刻的状态；
-    - grants（对某个人的亲密权限）：她给出去过的许可，带依据，可撤回。
-    """
-
-    pace: str = "steady"
-    solitude_need: float = 0.35          # 0..1，越高越需要独处
-    aftercare_need: float = 0.55         # 0..1，事后需要缓多久
-    orientation: str = ORIENT_NEUTRAL
-    orientation_at: float = 0.0
-    orientation_ttl: float = 6 * 3600.0  # 6 小时后回到 neutral，不会永久挂着
-    last_intimacy_at: float = 0.0
-    intimacy_prefs: List[str] = field(default_factory=list)
-    boundaries: List[Dict[str, Any]] = field(default_factory=list)
-    grants: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-    body_autonomy: str = "她说了算"      # 面板展示用，不做判定
-
-    # ── 序列化 ──
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "pace": self.pace,
-            "solitude_need": round(float(self.solitude_need), 3),
-            "aftercare_need": round(float(self.aftercare_need), 3),
-            "orientation": self.orientation,
-            "orientation_at": float(self.orientation_at),
-            "orientation_ttl": float(self.orientation_ttl),
-            "last_intimacy_at": float(self.last_intimacy_at),
-            "intimacy_prefs": list(self.intimacy_prefs)[:24],
-            "boundaries": [dict(b) for b in self.boundaries if isinstance(b, dict)][:24],
-            "grants": {str(k): dict(v) for k, v in self.grants.items() if isinstance(v, dict)},
-            "body_autonomy": self.body_autonomy,
-        }
-
-    @classmethod
-    def from_dict(cls, data: Any) -> "PrivateLife":
-        if not isinstance(data, dict):
-            return cls()
-        pace = str(data.get("pace") or "steady")
-        if pace not in PACES:
-            pace = "steady"
-        orientation = str(data.get("orientation") or ORIENT_NEUTRAL)
-        if orientation not in ORIENTS:
-            orientation = ORIENT_NEUTRAL
-        prefs: List[str] = []
-        raw_prefs = data.get("intimacy_prefs")
-        if isinstance(raw_prefs, (list, tuple)):
-            for item in raw_prefs:
-                s = _text(item, 40)
-                if s and s not in prefs:
-                    prefs.append(s)
-        boundaries: List[Dict[str, Any]] = []
-        raw_b = data.get("boundaries")
-        if isinstance(raw_b, (list, tuple)):
-            for item in raw_b:
-                if not isinstance(item, dict):
-                    continue
-                text = _text(item.get("text"), 80)
-                if not text:
-                    continue
-                boundaries.append({
-                    "id": str(item.get("id") or _stable_id("boundary", text))[:16],
-                    "text": text,
-                    "level": "hard" if str(item.get("level")) == "hard" else "soft",
-                    "source": str(item.get("source") or "")[:40],
-                    "since": float(item.get("since") or 0.0),
-                })
-        grants: Dict[str, Dict[str, Any]] = {}
-        raw_g = data.get("grants")
-        if isinstance(raw_g, dict):
-            for key, val in raw_g.items():
-                if not isinstance(val, dict):
-                    continue
-                uid = str(key or "")[:64]
-                if not uid:
-                    continue
-                grants[uid] = {
-                    "level": int(_clamp(val.get("level", 1), 0, 3)),
-                    "basis": _text(val.get("basis"), 80),
-                    "since": float(val.get("since") or 0.0),
-                    "updated_at": float(val.get("updated_at") or 0.0),
-                    "revoked": bool(val.get("revoked", False)),
-                }
-        return cls(
-            pace=pace,
-            solitude_need=_clamp(data.get("solitude_need", 0.35), 0.0, 1.0),
-            aftercare_need=_clamp(data.get("aftercare_need", 0.55), 0.0, 1.0),
-            orientation=orientation,
-            orientation_at=float(data.get("orientation_at") or 0.0),
-            orientation_ttl=_clamp(data.get("orientation_ttl", 6 * 3600.0), 600.0, 48 * 3600.0),
-            last_intimacy_at=float(data.get("last_intimacy_at") or 0.0),
-            intimacy_prefs=prefs,
-            boundaries=boundaries,
-            grants=grants,
-            body_autonomy=_text(data.get("body_autonomy") or "她说了算", 24),
-        )
-
-    # ── 此刻的倾向 ──
-    def orientation_now(self, now: Optional[float] = None) -> str:
-        now = _now_or(now)
-        if self.orientation == ORIENT_NEUTRAL:
-            return ORIENT_NEUTRAL
-        if self.orientation_at <= 0:
-            return self.orientation
-        if now - self.orientation_at > self.orientation_ttl:
-            return ORIENT_NEUTRAL
-        return self.orientation
-
-    def set_orientation(self, value: str, now: Optional[float] = None,
-                        ttl: Optional[float] = None) -> bool:
-        value = str(value or "").strip()
-        if value not in ORIENTS:
-            return False
-        now = _now_or(now)
-        if value == self.orientation:
-            self.orientation_at = now
-            if ttl is not None:
-                self.orientation_ttl = _clamp(ttl, 600.0, 48 * 3600.0)
-            return False
-        self.orientation = value
-        self.orientation_at = now
-        if ttl is not None:
-            self.orientation_ttl = _clamp(ttl, 600.0, 48 * 3600.0)
-        return True
-
-    # ── 余韵与恢复 ──
-    def recovery_seconds(self) -> float:
-        # 30 分钟打底，加上她自己的需要：最多 3 小时
-        return 1800.0 + 9000.0 * _clamp01(self.aftercare_need)
-
-    def recovery_left(self, now: Optional[float] = None) -> float:
-        now = _now_or(now)
-        if self.last_intimacy_at <= 0:
-            return 0.0
-        left = self.last_intimacy_at + self.recovery_seconds() - now
-        return max(0.0, left)
-
-    def note_intimacy(self, now: Optional[float] = None, *, quiet: bool = True) -> None:
-        now = _now_or(now)
-        self.last_intimacy_at = now
-        # 余韵期想不想被靠近，由她自己的性子决定：需要独处的先安静一会儿
-        if quiet and self.solitude_need >= 0.5:
-            self.set_orientation(ORIENT_ALONE, now=now,
-                                 ttl=min(2 * 3600.0, self.recovery_seconds()))
-        else:
-            self.set_orientation(ORIENT_APPROACH, now=now,
-                                 ttl=min(2 * 3600.0, self.recovery_seconds()))
-
-    # ── 对某个人的亲密权限 ──
-    def grant(self, user_id: str) -> Dict[str, Any]:
-        return dict(self.grants.get(str(user_id or ""), {}) or {})
-
-    def set_grant(self, user_id: str, level: int, *, basis: str = "",
-                  now: Optional[float] = None, revoked: bool = False) -> None:
-        uid = str(user_id or "")[:64]
-        if not uid:
-            return
-        now = _now_or(now)
-        old = self.grants.get(uid) or {}
-        self.grants[uid] = {
-            "level": int(_clamp(level, 0, 3)),
-            "basis": _text(basis, 80) or str(old.get("basis") or ""),
-            "since": float(old.get("since") or now),
-            "updated_at": now,
-            "revoked": bool(revoked),
-        }
-
-    def revoke_grant(self, user_id: str, *, now: Optional[float] = None) -> bool:
-        uid = str(user_id or "")[:64]
-        if uid not in self.grants:
-            return False
-        self.set_grant(uid, 0, now=now, revoked=True)
-        return True
-
-    def basis_level(self, affection: float) -> int:
-        """没有明确授权时的**上限估计**（面板会标明这是估计，不是她说过的话）。
-
-        v3.1.67：它只决定「最多能到第几步」，**不决定她想不想**。改前 0 级被她
-        当成准入，好感不到 40 就直接 False——那就是关系门槛冒充她的意愿。
-        已有授权时一律以授权为准。
-        """
-        try:
-            aff = float(affection)
-        except (TypeError, ValueError):
-            aff = 46.0
-        if aff < 40.0:
-            return 0
-        if aff < 62.0:
-            return 1
-        if aff < 82.0:
-            return 2
-        return 3
-
-    def readiness(self, *, libido: float, base_libido: float, arousal: float,
-                  affection: float, now: Optional[float] = None) -> float:
-        """她此刻的意愿强度 0..1 —— 连续量，不是门槛。
-
-        组成：身体（相对她自己基准的涨落）+ 唤醒 + 关系底子 + 她自己的性子，
-        再减去独处需求与余韵。所有项都读她自己的数，不读对方的要求。
-        """
-        # 身体是闸门：基线以下 6 点就算「没那个心思」，再怎么亲近也点不着。
-        # 其余三项（唤醒/关系/性子）只决定「点了多旺」，不再单独把人推过线。
-        body = _clamp01((float(libido) - float(base_libido) + 6.0) / 12.0)
-        wake = _clamp01((float(arousal) - 50.0) / 35.0) * 0.22
-        bond = _clamp01((float(affection) - 40.0) / 45.0) * 0.34
-        own = _PACE_WEIGHT.get(self.pace, 0.5) * 0.22
-        score = (wake + bond + own) * (0.40 + 0.60 * body)
-        if self.orientation_now(now) == ORIENT_ALONE:
-            score -= 0.12 + 0.30 * _clamp01(self.solitude_need)
-        if self.recovery_left(now) > 0:
-            score -= 0.22
-        return _clamp01(score)
-
-    def allows(self, user_id: str, *, libido: float, base_libido: float,
-               arousal: float, affection: float, floor: float = 0.30,
-               now: Optional[float] = None) -> Consent:
-        """她的那一票：先回答「她想不想」，再顺带一句「今天最多到哪」。
-
-        v3.1.67 改的就是准入这一处（用户 2026-12-04 打回）：改前没有显式授权时
-        `level = basis_level(affection)`，好感低于 40 直接 0 级 → False，等于
-        「关系不够就别想」——那是关系门槛，不是她的意愿，只是把 40/62/82 换了个
-        名字。现在拆成两件互不越权的事：
-
-        - 想不想：只看 orientation / recovery / readiness（全读她自己的数，
-          关系底子只是 readiness 里的一项，不再是开关）；
-        - 能到哪：显式授权优先；没有授权时按 basis_level 估一个**上限**，且至少留
-          一档——好感只压深度，不替她否决。
-
-        仍然硬否决的两类，都不是数值：她自己收回过（revoked）、她明确说过还没
-        给过许可（显式 level 0）。安全 / 是否同意 / 场景状态不在这里，仍归 CCB。
-        """
-        now = _now_or(now)
-        orientation = self.orientation_now(now)
-        recovery = self.recovery_left(now)
-        raw = self.grant(user_id) or {}
-        if raw.get("revoked"):
-            return Consent(False, 0, "她收回过对这个人那方面的许可", 0.0,
-                           orientation, recovery, 0, False)
-        explicit = bool(raw)
-        level = int(raw.get("level", 0) or 0) if explicit else 0
-        if explicit and level <= 0:
-            return Consent(False, 0, "她对这个人还没给过那方面的许可", 0.0,
-                           orientation, recovery, 0, False)
-        # 上限：她自己给过的许可；没给过就按相处估，但至少一档。
-        ceiling = level if explicit else max(1, self.basis_level(affection))
-        ready = self.readiness(libido=libido, base_libido=base_libido,
-                               arousal=arousal, affection=affection, now=now)
-        if orientation == ORIENT_ALONE:
-            return Consent(False, 0, "她这会儿只想自己待着", ready, orientation,
-                           recovery, ceiling, not explicit)
-        if recovery > 0:
-            return Consent(False, 0, "刚过后还在余韵里，身体要缓一缓", ready,
-                           orientation, recovery, ceiling, not explicit)
-        if ready < float(floor):
-            return Consent(False, 0, "这会儿没那个心思", ready, orientation,
-                           recovery, ceiling, not explicit)
-        depth = 1 + int(ready * 2.5)
-        cap = max(1, min(3, depth, ceiling))
-        return Consent(True, cap, "", ready, orientation, recovery, ceiling,
-                       not explicit)
-
-    def panel_lines(self, now: Optional[float] = None) -> List[str]:
-        now = _now_or(now)
-        orient_word = {
-            ORIENT_APPROACH: "想被靠近",
-            ORIENT_ALONE: "想自己待着",
-            ORIENT_NEUTRAL: "没什么特别的倾向",
-        }.get(self.orientation_now(now), "没什么特别的倾向")
-        lines = [
-            f"性子：{self.pace}｜独处需要 {self.solitude_need:.2f}"
-            f"｜事后要缓 {self.recovery_seconds() / 60:.0f} 分钟",
-            f"此刻：{orient_word}",
-        ]
-        left = self.recovery_left(now)
-        if left > 0:
-            lines.append(f"余韵：还有 {left / 60:.0f} 分钟")
-        if self.intimacy_prefs:
-            lines.append("偏好：" + "、".join(self.intimacy_prefs[:8]))
-        if self.boundaries:
-            hard = [b["text"] for b in self.boundaries if b.get("level") == "hard"]
-            soft = [b["text"] for b in self.boundaries if b.get("level") != "hard"]
-            if hard:
-                lines.append("边界（硬）：" + "、".join(hard[:6]))
-            if soft:
-                lines.append("边界（软）：" + "、".join(soft[:6]))
-        return lines
-
-
 # ─────────────────────────── 模型 ───────────────────────────
 
 
@@ -565,7 +230,6 @@ class PrivateLife:
 class SelfModel:
     role_id: str = ""
     entries: Dict[str, SelfEntry] = field(default_factory=dict)
-    private_life: PrivateLife = field(default_factory=PrivateLife)
     history: List[Dict[str, Any]] = field(default_factory=list)
     updated_at: float = 0.0
     last_reflect_at: float = 0.0
@@ -577,7 +241,6 @@ class SelfModel:
         return {
             "role_id": self.role_id,
             "entries": {k: v.to_dict() for k, v in self.entries.items()},
-            "private_life": self.private_life.to_dict(),
             "history": [dict(h) for h in self.history if isinstance(h, dict)],
             "updated_at": float(self.updated_at),
             "last_reflect_at": float(self.last_reflect_at),
@@ -622,7 +285,6 @@ class SelfModel:
         return cls(
             role_id=role_id,
             entries=entries,
-            private_life=PrivateLife.from_dict(data.get("private_life")),
             history=history[-DEFAULT_MAX_HISTORY:],
             updated_at=float(data.get("updated_at") or 0.0),
             last_reflect_at=float(data.get("last_reflect_at") or 0.0),
@@ -879,9 +541,6 @@ class SelfStore:
     def candidates(self) -> List[SelfEntry]:
         return self.load().candidates()
 
-    def private_life(self) -> PrivateLife:
-        return self.load().private_life
-
 
 # ─────────────────────────── 注入 ───────────────────────────
 
@@ -956,9 +615,6 @@ REFLECT_PROMPT = """你在帮她整理「她对自己的认识」。只输出 JS
 她现在的自我认知条目（候选与稳定都在里面，stable 才是她认可的）：
 {entries}
 
-她最近的私生活状态（她自己的性子，不是对方的要求）：
-{private_life}
-
 本次对话里她自己说的话：
 {her_lines}
 
@@ -968,19 +624,13 @@ REFLECT_PROMPT = """你在帮她整理「她对自己的认识」。只输出 JS
 1. 只根据 experiences 与 her_lines 里的内容，不许编造；编不出就返回空数组。
 2. evidence 必须逐条引用上面出现过的 id（形如 exp:xxxx），没有 id 的不要写。
 3. 一条聊天最多给 2 条；宁可少给，不许把一次情绪当成她的性格。
-4. 涉及身体、亲密、边界的，只能写成她自己的偏好或边界，不许写成对方的要求。
-5. private_life 只在有明确依据时才改（她说过的话，或确实发生过的事）。
-6. decisions 只记**会影响走向**的选择（改计划、开始或放下目标、主动联系、独处/出门/休息），
+4. decisions 只记**会影响走向**的选择（改计划、开始或放下目标、主动联系、独处/出门/休息），
    必须写清她选了什么；reason 只有她说得出为什么时才写，写不出就留空串，不许替她编理由。
 
 输出格式：
 {{"self": [{{"kind": "self_view|preference|belief|ability|change|contradiction",
             "statement": "以「她」开头的短句，不超过 40 字",
             "evidence": ["exp:xxxx"], "confidence": 0.2}}],
-  "private_life": {{"pace": "slow|steady|eager"}},
-  "boundaries": [{{"text": "她不愿意的事", "level": "hard|soft", "evidence": ["exp:xxxx"]}}],
-  "grants": [{{"user": "u_id", "level": 1, "basis": "依据短句", "evidence": ["exp:xxxx"]}}],
-  （level 1~3 是她自己给过的许可深度；只有她明确说过"还不行"才写 0，0 会挡住）
   "contradictions": [{{"statement": "和她现有条目冲突的地方", "evidence": ["exp:xxxx"]}}],
   "decisions": [{{"kind": "plan_change|goal_start|goal_drop|reach_out|retreat",
                  "context": "当时的情形，一句话", "options": ["考虑过的做法"],
@@ -1075,7 +725,6 @@ class SelfWriter:
             persona=self._persona()[:600] or "（未设置）",
             experiences=self._render_experiences(experiences),
             entries=self._render_entries(model),
-            private_life="；".join(model.private_life.panel_lines(now=now)) or "（无）",
             her_lines=str(her_lines or "")[:400] or "（无）",
         )
         try:
@@ -1142,55 +791,6 @@ class SelfWriter:
                 )
                 if entry is not None and outcome in ("added", "merged"):
                     wrote = True
-        # 边界
-        raw_b = data.get("boundaries")
-        if isinstance(raw_b, (list, tuple)):
-            for item in list(raw_b)[:3]:
-                if not isinstance(item, dict):
-                    continue
-                text = _text(item.get("text"), 80)
-                refs = self._valid_refs(item.get("evidence"), known)
-                if not text or not refs:
-                    continue
-                level = "hard" if str(item.get("level")) == "hard" else "soft"
-                if any(b.get("text") == text for b in model.private_life.boundaries):
-                    continue
-                model.private_life.boundaries.append({
-                    "id": _stable_id("boundary", text),
-                    "text": text,
-                    "level": level,
-                    "source": refs[0],
-                    "since": now,
-                })
-                model.add_history("boundary", "", text, now=now, note=level)
-                wrote = True
-        # 授权：只允许写当前这个人，且需要证据
-        raw_g = data.get("grants")
-        if isinstance(raw_g, (list, tuple)) and user_id:
-            for item in list(raw_g)[:2]:
-                if not isinstance(item, dict):
-                    continue
-                if str(item.get("user") or "") != str(user_id):
-                    continue
-                refs = self._valid_refs(item.get("evidence"), known)
-                if not refs:
-                    continue
-                level = int(_clamp(item.get("level", 0), 0, 3))
-                model.private_life.set_grant(
-                    user_id, level,
-                    basis=str(item.get("basis") or "") or refs[0],
-                    now=now,
-                )
-                model.add_history("grant", "", str(user_id), now=now, note=f"level={level}")
-                wrote = True
-        # 欲望节奏（她自己的性子）
-        raw_pl = data.get("private_life")
-        if isinstance(raw_pl, dict):
-            pace = str(raw_pl.get("pace") or "")
-            if pace in PACES and pace != model.private_life.pace:
-                model.private_life.pace = pace
-                model.add_history("pace", "", pace, now=now)
-                wrote = True
         # 矛盾：记成 disputed 条目，进面板等人工裁决，不进 prompt
         raw_c = data.get("contradictions")
         if isinstance(raw_c, (list, tuple)):
@@ -1336,7 +936,6 @@ __all__ = [
     "KIND_SELF_VIEW", "KIND_PREFERENCE", "KIND_BELIEF", "KIND_ABILITY",
     "KIND_CHANGE", "KIND_CONTRADICTION", "KINDS",
     "STATUS_CANDIDATE", "STATUS_STABLE", "STATUS_DISPUTED", "STATUS_RETIRED",
-    "ORIENT_APPROACH", "ORIENT_NEUTRAL", "ORIENT_ALONE", "PACES",
-    "SelfEntry", "PrivateLife", "Consent", "SelfModel", "SelfStore", "SelfWriter",
+    "SelfEntry", "SelfModel", "SelfStore", "SelfWriter",
     "pick_self_line", "render_block", "REFLECT_PROMPT",
 ]

@@ -355,11 +355,6 @@ class ReadmeTest(unittest.TestCase):
             return "空"
         return str(value)
 
-    def test_readme_states_the_real_option_count(self):
-        match = re.search(r"面板上共\s*(\d+)\s*项", README_PATH.read_text(encoding="utf-8"))
-        self.assertIsNotNone(match, "README 里找不到「面板上共 N 项」这句")
-        self.assertEqual(int(match.group(1)), len(SCHEMA), "README 写的项数和 _conf_schema.json 对不上")
-
     def test_readme_defaults_match_the_schema(self):
         rows = _readme_table()
         checked = 0

@@ -48,7 +48,7 @@ MILESTONES = (
     "friendly",
     "trusted",
     "close",
-    "intimate",
+    "close_deep",
     "bonded",
     "lifelong",
 )
@@ -490,7 +490,7 @@ def forget_memory(scope: Any, user_id: str, selector: str) -> bool:
         index = int(pick)
         if 1 <= index <= len(rows):
             target = rows[index - 1]
-    else:
+    if target is None:
         for row in rows:
             if str(row.get("id", "")).startswith(pick):
                 target = row
@@ -508,7 +508,7 @@ _MILESTONE_LABELS = {
     "friendly": "朋友",
     "trusted": "信任",
     "close": "亲近",
-    "intimate": "很亲近",
+    "close_deep": "很亲近",
     "bonded": "羁绊",
     "lifelong": "一辈子",
 }

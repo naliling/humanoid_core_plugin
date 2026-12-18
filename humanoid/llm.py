@@ -29,6 +29,7 @@ OUTCOME_NO_CANDIDATE = "no_candidate"
 
 PURPOSE_SCHEDULE = "日程生成"
 PURPOSE_MOOD = "情绪分析"
+PURPOSE_JARGON = "黑话学习"
 
 # 一次 `generate()` 的**总**时间上限（跨候选、跨重试）——这是**硬上限**，不随
 # 面板的 timeout 放大。
@@ -138,7 +139,7 @@ def _system_prompt_support(provider: Any) -> str:
 # 但它**确实在花一次模型调用**，所以必须计入每日预算——以前这里连 consume 都直接 return，
 # 于是 llm_daily_call_budget（面板文案：每天模型调用上限）对情绪分析完全无效：
 # 额度用完之后她照样每 N 条私聊调一次模型，而 /拟人 诊断 里看不出任何痕迹。
-GATE_EXEMPT_PURPOSES = frozenset({PURPOSE_MOOD})
+GATE_EXEMPT_PURPOSES = frozenset({PURPOSE_MOOD, PURPOSE_JARGON})
 
 # 日程生成要留一份自己的额度（v3.1.32）。线上实测：情绪分析把 200 次预算吃光之后，
 # 日程生成一次都排不上，六个角色一整天只剩「睡一觉」「把床单洗了」这类本地兜底段。

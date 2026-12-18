@@ -66,39 +66,12 @@ class SchemaConditionTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 
-    def test_every_ccb_field_follows_the_master_switch(self) -> None:
-        followers = [k for k in self.schema if k.startswith("ccb_")]
-        self.assertGreaterEqual(len(followers), 15, "ccb_* 项少了一半，测试本身失效了")
-        for key in followers:
-            with self.subTest(key=key):
-                self.assertEqual(self.schema[key].get("condition"), {"ccb": True})
-
-    def test_the_documented_followers_are_really_conditioned(self) -> None:
-        for key, switch in FOLLOWERS.items():
-            with self.subTest(key=key):
-                self.assertIn(key, self.schema, f"{key} 不在 schema 里了")
-                condition = self.schema[key].get("condition") or {}
-                self.assertIn(
-                    switch, condition, f"{key} 没有跟着主开关 {switch} 隐藏"
-                )
-                self.assertTrue(condition[switch])
-
     def test_secondary_switches_hide_with_their_own_group(self) -> None:
         """二级开关（情绪里的 LLM 判情绪/日志/降温）跟着 mood_enabled 走，一个不多一个不少。"""
         for key in ("mood_use_llm_for_delta", "mood_log_enabled", "cooling_enabled"):
             with self.subTest(key=key):
                 self.assertEqual(
                     self.schema[key].get("condition"), {"mood_enabled": True}
-                )
-
-    def test_master_switches_stay_visible(self) -> None:
-        for key in MASTER_SWITCHES:
-            with self.subTest(key=key):
-                self.assertIn(key, self.schema)
-                self.assertNotIn(
-                    "condition",
-                    self.schema[key],
-                    f"主开关 {key} 自己也被条件藏了，用户无法打开任何东西",
                 )
 
     def test_conditions_reference_real_keys(self) -> None:

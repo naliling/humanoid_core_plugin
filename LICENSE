@@ -29,8 +29,6 @@ SOFTWARE.
 
 被改编的文件（均位于 `humanoid/services/`）：
 
-- `intimate/traits.py`（原 `intimate_traits.py`）—— 敏感偏好池、动摇度、场景消退
-- `intimate/climax.py`（原 `intimate_climax.py`）—— 场内兴奋度、先后完事、体力、四档节奏
 - `doubt.py` —— 怀疑 / 吃醋 / 戒心三层与群成员定向戒心
 - `dreams.py` —— 梦境生成与清晰度衰减
 - `promises.py` —— 约定抽取与兑现匹配

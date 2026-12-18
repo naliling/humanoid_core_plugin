@@ -16,12 +16,6 @@ from typing import Any, Dict, List, Optional
 
 LOG_PREFIX = "[humanoid-pro]"
 
-ORIENT_TEXT: Dict[str, str] = {
-    "approach": "想被靠近",
-    "alone": "想自己待着",
-    "neutral": "没什么特别的倾向",
-}
-
 GOAL_STATUS_TEXT: Dict[str, str] = {
     "active": "进行中",
     "paused": "暂停",
@@ -271,41 +265,6 @@ class PanelPages:
             model = store.model()
         except Exception as exc:
             return {"available": False, "reason": f"{type(exc).__name__}: {exc}"}
-        private = getattr(model, "private_life", None)
-        private_view: Dict[str, Any] = {"available": private is not None}
-        if private is not None:
-            try:
-                grants = []
-                for uid, item in (getattr(private, "grants", {}) or {}).items():
-                    if not isinstance(item, dict):
-                        continue
-                    grants.append(
-                        {
-                            "user_id": _text(uid),
-                            "level": int(item.get("level") or 0),
-                            "basis": _text(item.get("basis"), 80),
-                            "since": _clock(item.get("since")),
-                            "updated": _clock(item.get("updated_at")),
-                            "revoked": bool(item.get("revoked")),
-                        }
-                    )
-                private_view.update(
-                    {
-                        "pace": _text(getattr(private, "pace", "")),
-                        "solitude_need": _pct(getattr(private, "solitude_need", 0.0)),
-                        "aftercare_need": _pct(getattr(private, "aftercare_need", 0.0)),
-                        "autonomy": _text(getattr(private, "body_autonomy", "")),
-                        "orientation": _text(private.orientation_now()),
-                        "orientation_text": ORIENT_TEXT.get(_text(private.orientation_now()), "没什么特别的倾向"),
-                        "recovery_left_minutes": int(round(float(private.recovery_left()) / 60.0)),
-                        "prefs": [_text(x, 40) for x in (getattr(private, "intimacy_prefs", []) or [])[:8]],
-                        "boundaries": [dict(x) for x in (getattr(private, "boundaries", []) or [])[:8] if isinstance(x, dict)],
-                        "grants": grants,
-                        "lines": list(private.panel_lines()),
-                    }
-                )
-            except Exception as exc:
-                private_view["error"] = f"{type(exc).__name__}: {exc}"
         counts: Dict[str, Any] = {}
         try:
             counts = dict(model.counts())
@@ -319,7 +278,6 @@ class PanelPages:
             "stable": [self._entry(x) for x in model.stable()],
             "candidates": [self._entry(x) for x in model.candidates()],
             "disputed": [self._entry(x) for x in model.disputed()],
-            "private": private_view,
         }
 
     def self_act(self, role_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -351,27 +309,6 @@ class PanelPages:
             elif op == "disputed":
                 done = model.mark_disputed(entry_id, note=_text(payload.get("note"), 80) or "面板标记")
                 msg = "已标记为有争议" if done else "没找到这条"
-            elif op == "orientation":
-                value = _text(payload.get("value"))
-                if value not in ORIENT_TEXT:
-                    return {"ok": False, "message": f"不认识的倾向 {value}"}
-                model.private_life.set_orientation(value)
-                msg = f"此刻改为：{ORIENT_TEXT[value]}"
-            elif op == "grant":
-                uid = _text(payload.get("user_id"), 64)
-                if not uid:
-                    return {"ok": False, "message": "先填用户 ID"}
-                level = int(payload.get("level") or 1)
-                if level < 0 or level > 3:
-                    return {"ok": False, "message": "授权等级只能 0~3"}
-                model.private_life.set_grant(uid, level, basis="面板授予")
-                msg = f"已给 {uid} 授权到第 {level} 级"
-            elif op == "revoke":
-                uid = _text(payload.get("user_id"), 64)
-                if not uid:
-                    return {"ok": False, "message": "先填用户 ID"}
-                done = model.private_life.revoke_grant(uid)
-                msg = f"已撤回 {uid} 的授权" if done else f"{uid} 本来就没有授权"
             else:
                 return {"ok": False, "message": f"未知动作 {op}"}
         except Exception as exc:

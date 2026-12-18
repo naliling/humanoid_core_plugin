@@ -16,7 +16,6 @@ import os
 import time
 import unittest
 
-from humanoid.emotion import ccb_coerced_within
 from humanoid.link import SIGNALS_FILE_NAME, SOCIAL_PLUGIN_DIR_NAME, SocialSignals
 
 from .test_v2273_life_note import NOW, _Harness
@@ -74,29 +73,6 @@ class SocialSignalsRunWithoutSomaTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn("乙", h.block())
         finally:
             h.store.flush_sync()
-
-
-class CcbCoercedLayerTest(unittest.TestCase):
-    """M2：安全阀读的位置必须和写的位置一致。"""
-
-    def test_mood_sub_dict_is_read(self):
-        """写侧实际写的就是这里（`services/mood.py::_apply_intimacy_request`）。"""
-        state = {"mood": {"affection": 50.0, "ccb_coerced_at": NOW - 60}}
-        self.assertTrue(ccb_coerced_within(state, NOW))
-
-    def test_top_level_is_also_read(self):
-        """未来迁移到顶层时仍然要认。"""
-        state = {"ccb_coerced_at": NOW - 60, "mood": {"affection": 50.0}}
-        self.assertTrue(ccb_coerced_within(state, NOW))
-
-    def test_old_stamp_is_not_coerced(self):
-        state = {"mood": {"ccb_coerced_at": NOW - 7200}}
-        self.assertFalse(ccb_coerced_within(state, NOW))
-
-    def test_missing_or_broken_stamp_is_not_coerced(self):
-        for state in ({}, {"mood": {}}, {"mood": {"ccb_coerced_at": "x"}},
-                      {"mood": {"ccb_coerced_at": float("nan")}}, None):
-            self.assertFalse(ccb_coerced_within(state, NOW), state)
 
 
 class OpenItemsMissingKeyTest(unittest.TestCase):

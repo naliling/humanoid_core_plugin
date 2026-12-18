@@ -200,22 +200,5 @@ class SocialOutgoingTextTest(unittest.TestCase):
         )
 
 
-class CcbSettleDocTest(unittest.TestCase):
-    """#165：docstring 与实现一致，且实现只动 libido。"""
-
-    def test_the_docstring_does_not_promise_a_second_thing(self):
-        doc = HumanoidCoreInstance.ccb_settle.__doc__ or ""
-        self.assertNotIn("这里做两件事", doc)
-        self.assertIn("只做一件事", doc)
-        self.assertIn("`peak` 不在这里记", doc)
-
-    def test_it_only_drops_the_libido(self):
-        core = make_core()
-        seen: list[tuple] = []
-        core.mood.note_refractory = lambda uid, drop: seen.append((uid, drop))
-        core.ccb_settle("u1", 123.0)
-        self.assertEqual(seen, [("u1", 12.0)])
-
-
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

@@ -102,65 +102,6 @@ class PublicOnlyReadTest(unittest.TestCase):
         self.assertEqual([x["what"] for x in rows], ["她：出门了"])
 
 
-class IntimacyQueueTest(unittest.TestCase):
-    def test_queue_is_written_to_the_role_self_area(self):
-        scope = _FakeScope()
-        core = _reborn(scope)
-        core.queue_intimacy_memory("u1", "她和他做过什么", umo="a:b", key="k1")
-        rows = scope.data.get("intimacy_pending")
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["key"], "k1")
-        self.assertEqual(rows[0]["user_id"], "u1")
-        self.assertEqual(rows[0]["umo"], "a:b")
-
-    def test_queue_survives_a_restart(self):
-        scope = _FakeScope()
-        core = _reborn(scope)
-        core.queue_intimacy_memory("u1", "她和他做过什么", key="k1")
-        reborn = _reborn(scope)
-        self.assertEqual(reborn.peek_intimacy_memory()["key"], "k1")
-
-    def test_the_same_scene_is_not_queued_twice(self):
-        scope = _FakeScope()
-        core = _reborn(scope)
-        core.queue_intimacy_memory("u1", "第一次", key="k1")
-        core.queue_intimacy_memory("u1", "第二次", key="k1")
-        rows = scope.data["intimacy_pending"]
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["content"], "第二次")
-
-    def test_missing_key_is_not_queued(self):
-        scope = _FakeScope()
-        core = _reborn(scope)
-        core.queue_intimacy_memory("u1", "没有稳定键", key="")
-        self.assertNotIn("intimacy_pending", scope.data)
-        self.assertIsNone(core.peek_intimacy_memory())
-
-    def test_empty_content_is_not_queued(self):
-        scope = _FakeScope()
-        core = _reborn(scope)
-        core.queue_intimacy_memory("u1", "   ", key="k1")
-        self.assertNotIn("intimacy_pending", scope.data)
-
-    def test_dropped_item_leaves_the_disk_too(self):
-        scope = _FakeScope()
-        core = _reborn(scope)
-        core.queue_intimacy_memory("u1", "她和他做过什么", key="k1")
-        item = core.peek_intimacy_memory()
-        core.drop_intimacy_memory(item)
-        self.assertEqual(scope.data["intimacy_pending"], [])
-        self.assertIsNone(_reborn(scope).peek_intimacy_memory())
-
-    def test_overflow_keeps_the_newest(self):
-        scope = _FakeScope()
-        core = _reborn(scope)
-        core.INTIMACY_MEMORY_QUEUE_MAX = 3
-        for i in range(5):
-            core.queue_intimacy_memory("u1", f"第{i}场", key=f"k{i}")
-        rows = scope.data["intimacy_pending"]
-        self.assertEqual([r["key"] for r in rows], ["k2", "k3", "k4"])
-
-
 class _FakeSelfStore:
     def __init__(self, entries=None, boom=False):
         self._entries = list(entries or [])

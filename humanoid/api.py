@@ -30,7 +30,6 @@ v2 有一条自相矛盾的承诺：`不猜`，但 `self_state.asleep` 恒为 `b
 * `self_state.available` / `self_state.reason`：这一块可不可用、为什么（`soma_disabled`）；
 * `self_state.asleep`：`true` / `false` / `null`（`null` = 不知道，**不是**醒着）；
 * `wake.available` / `wake.source` / `wake.stale`：醒没醒这一项从哪来、是不是旧快照；
-* `intimacy.status`：`ok` / `denied`（白名单拒绝，原来与「拿不到」同为 `{}`）；
 * `user.known` / `relationship.known`：这个用户到底有没有档案（`false` 时那些数字是
   配置初始值，不是关于他的事实）。
 
@@ -55,18 +54,15 @@ API_VERSION = 3
 
 #: 门面能力清单。社交层按这个判断「要不要走门面」，不靠版本号猜。
 #: 只加不改：`dreams` / `wake` 是 v2.28.0 新增的只读能力，API_VERSION 保持 2。
-#: `intimacy`（v2.28.6）补的是 CHANGELOG v2.27.13 声称「契约快照多导出亲密次数/
-#: 上次时间/上头值」但实际从未实现的那一条——契约仍然**不带** per-user 数据
-#: （1000 人会把 state.json 撑大），改由门面按需现取。
 #: v2.28.9 再补两个只读能力（API_VERSION 仍保持 2，只加不改）：
 #: `identity`（她是谁：参照名/人设标签）与 `user`（按人一份的情境：称呼/名片名/
-#: 情绪/注意力/说过的话/亲密档案）。社交层主动开口缺的就是这两块原料。
+#: 情绪/注意力/说过的话）。社交层主动开口缺的就是这两块原料。
 #: v3.0.3 起 `self_state` / `wake` / `intimacy` / `user` 里的「不知道」用 `null` +
 #: 块级 `available:false` 表达，不再压成 0/false/{}。**三态不单列为一条 capability**：
 #: 这个元组的语义是「每个名字要么是门面方法、要么有对应的 brief 块」（测试逐条断言），
 #: 三态是读法而不是接口。判「对面懂不懂三态」请看 `API_VERSION >= 3`。
 CAPABILITIES = (
-    "brief", "clock", "events", "fingerprint", "dreams", "wake", "intimacy",
+    "brief", "clock", "events", "fingerprint", "dreams", "wake",
     "identity", "user", "psyche",
     # v4.3.0：她对自己的说法（稳定自我认知/目标/当前专注），只含角色级材料。
     "self_view",
@@ -363,7 +359,7 @@ class CoreFacade:
 
         v2.28.9（只加不改）起**所有 task** 都另外带 `her`（她是谁）/ `outfit`（穿着）
         / `weather` / `holiday` / `routine`；给了 `user_id` 时再带按人一份的 `user`
-        块（称呼回退链、情绪、注意力、TA 说过的话、亲密档案）。社交层的主动消息
+        块（称呼回退链、情绪、注意力、TA 说过的话）。社交层的主动消息
         以前拿不到这些，于是叫不出名字、也说不出任何关于对方的事。
 
         `text` 是用户刚说的那句话。这一版**不拿它做筛选**（筛选是 M17 的活，
@@ -451,7 +447,7 @@ class CoreFacade:
         * `misread`：她眼里对方可能看错的地方（心智理论会推错）。
 
         只读、不抛异常、不猜。拿不到（角色不存在 / 没启用心理层）返回 `{}`，社交层
-        按「不知道」处理，退回原来的由头规则。与 intimacy 同理，这里不放进契约：
+        按「不知道」处理，退回原来的由头规则。这里不放进契约：
         per-user 的心理账会把 state.json 撑大，门面按需现算才是它该待的地方。
         """
         core = self._core(role_id)
@@ -516,169 +512,7 @@ class CoreFacade:
         except Exception:
             return ""
 
-    # ─── 关系与亲密（按用户，只读）──────────────────────
-
-    def intimacy(self, role_id: str, user_id: str) -> Dict[str, Any]:
-        """她对某个人的亲密档案：到哪一档、有过几次、上一次什么时候、上头多少，
-        以及**她这会儿在不在状态**（在不在场景里、今天几次、余韵/冷却、能不能进、
-        被哪道闸挡着）。
-
-        存在的理由：`CHANGELOG` v2.27.13 写着「契约快照多导出亲密次数 / 上次时间 /
-        上头值，供社交层读」，可契约里从来没有这三样（`link.py` 的 `paths` 只有
-        好感/称呼/上次互动/说过的话）。社交层据此判断「要不要对这个人开口」——
-        这条链路一直是断的。v2.28.7 又补了「在不在场景里」：社交层只看得到次数，
-        看不出她是不是正处在那一场里，主动开口就会踩在错误的时间点上。
-
-        **为什么不加进契约**：契约是角色级快照，按用户的数据放进去，1000 个用户
-        会把 state.json 撑大（`link.py` 对这件事已有明确注释）。门面本来就是为了
-        「按需现算、不过期」而存在的，这里才是它该待的地方。
-
-        约束同本模块头三条：只读、不抛异常、不猜。数据全部经 `core.intimacy_status()`
-        的只读快照（`peek_user`），不会因为社交层问一句就给陌生人建一条永久空壳。
-        **唯一的写动作**是快照内部的按天结账（`ccb.roll_day`）：跨天时把昨天的
-        当日次数清零，每次跨天只发生一次；不结的话社交层读到的永远停在昨天
-        （用户的原话就是「以前留下的计数不会变」）。
-
-        返回 `{}` 表示「拿不到」（角色不存在 / 没有这个用户 / 超出可解释范围），
-        调用方按「不知道」处理，不要当成「没发生过」。
-
-        v3.0.3（联动 模型与导出 11）：**白名单拒绝不再与「拿不到」同形**。原来两者都
-        返回 `{}`，调用方分不清「她拒绝」和「我不知道」——前者不该重试，后者可以等一会
-        再问。现在拒绝返回 `{"status": "denied"}`，拿得到时多一个 `"status": "ok"`；
-        「拿不到」仍是 `{}`（空字典 = 不知道，旧消费方 `if not intimacy` 照常成立）。
-        """
-        core = self._core(role_id)
-        if core is None:
-            return {}
-        uid = _s(user_id)
-        if not uid:
-            return {}
-        try:
-            snap = core.intimacy_status(uid)
-        except Exception as exc:
-            self._debug(f"intimacy 失败: {exc}")
-            return {}
-        if not isinstance(snap, dict) or not snap:
-            return {}
-        if snap.get("allowed") is False:
-            # 白名单：这个人不在开放名单里。**不能返回空字典**——那是「拿不到」的形状，
-            # 社交层会把「她拒绝」读成「暂时问不到」，过一会又来问。
-            return {"status": "denied"}
-        stage = int(_num(snap.get("stage")))
-        satisfy = _num(snap.get("satisfy"))
-        done = _num(snap.get("done_count"))
-        last_at = _num(snap.get("last_at"))
-        # 历史数据（做过几次/什么时候）与「她这会儿想不想」分开授权：
-        # 前者是事实，`ccb` 开着就允许读；后者会变成一条主动消息，
-        # 只有 `ccb_proactive` 打开时才给。没装社交层时它永远是空串。
-        proactive = False
-        try:
-            proactive = bool(getattr(core.config, "ccb_proactive", False))
-        except Exception:
-            proactive = False
-        fields = self._status_fields(snap)
-        # v2.28.11：她这会儿有多想主导/主动（0~1）。社交层用它决定「她主动开口」
-        # 还是「她等着」。纯读、不写状态。
-        initiative_score = 0.0
-        try:
-            from . import ccb as _ccb
-            from .state_snapshot import relation_of, tz_of
-            # **只读**：mood.profile() 取不到会新建条目（门面读一眼不该留空壳），
-            # 与 prompt_builder 同一个只读口径。
-            prof = core._scope.peek_user(uid, "mood") or {}
-            lib = float(prof.get("libido", snap.get("libido", 0.0)) or 0.0)
-            raw_base = prof.get("base_libido", snap.get("base_libido", lib))
-            base_lib = lib if raw_base in (None, "") else float(raw_base)
-            # 攻击性默认值只有一份（state_snapshot.aggression_default 读配置）：
-            # 原来这里写死 25，而面板默认是 28、prompt_builder 写 15——同一个人三个数。
-            # `or 25.0` 还会把合法的 0 读成 25（审核 跨插件契约 9）。
-            agg = _num(prof.get("aggression"), _aggression_default(getattr(core, "config", None)))
-            aff = float(prof.get("affection", 0.0) or 0.0)
-            try:
-                arousal = float(core.soma.snapshot().get("arousal", 50.0) or 50.0)
-            except Exception:
-                arousal = 50.0
-            # 关系阶段只按好感算是旧口径：相处够久的人（聊过几百轮）在注入里
-            # 早已是「熟到可以直说」，门面却还算成「还在熟悉」（审核 状态与人设 1）。
-            # 现在走 state_snapshot 的同一份算法。
-            try:
-                rel_index = int(
-                    relation_of(prof, core.now_epoch(), tz=tz_of(core)).stage_id
-                )
-            except Exception:
-                rel_index = 0
-            cfg = getattr(core, "config", None)
-            initiative_score = _ccb.initiative(
-                libido=lib,
-                base_libido=base_lib,
-                arousal=arousal,
-                aggression=agg,
-                relstage_index=rel_index,
-                affection=aff,
-                affection_min=float(getattr(cfg, "ccb_affection_min", 50.0) or 50.0),
-                use_arousal=bool(getattr(cfg, "ccb_use_arousal", True)),
-            )
-        except Exception:
-            initiative_score = 0.0
-        initiative_label = (
-            "想主动" if initiative_score >= 0.65
-            else ("一般" if initiative_score >= 0.35 else "不想")
-        )
-        if done <= 0 and last_at <= 0 and stage <= 0:
-            # 一条记录都没有：不是「拿不到」，是「确实还没有」。给调用方一个能
-            # 判断的确定答案，而不是让它去区分空 dict 的两种含义。
-            # 没有 ccb 记录 ≠ 没有这个人：情绪档案在时 `libido` 是实测值（照给），
-            # 档案也不在时它只是**配置初始值**（34.0），与 `_user`/`_relationship`
-            # 一样标 `known=false` 并置空，否则社交层会拿一个没人测过的数去做
-            # 「她这会儿想不想」的判定（B5 矩阵 D5）。
-            has_record = bool(self._read_only_profile(core, uid))
-            return {"status": "ok", "known": has_record, "stage": 0, "satisfy": 0.0,
-                    "done_count": 0.0, "last_at": 0.0, "want_line": "",
-                    "initiative": round(initiative_score, 2),
-                    "initiative_label": initiative_label, **fields,
-                    "libido": fields["libido"] if has_record else None,
-                    "base_libido": fields["base_libido"] if has_record else None}
-        return {
-            "status": "ok",
-            "known": True,
-            "stage": stage,
-            "satisfy": round(satisfy, 1),
-            "done_count": done,
-            "last_at": last_at,
-            "want_line": (
-                self._intimacy_want(core, uid, stage, satisfy) if proactive else ""
-            ),
-            "initiative": round(initiative_score, 2),
-            "initiative_label": initiative_label,
-            **fields,
-        }
-
-    def _status_fields(self, snap: Dict[str, Any]) -> Dict[str, Any]:
-        """从 `core.intimacy_status()` 的快照里摘出「她这会儿在不在状态」那一组字段。
-
-        `intimacy()` 与 `_relationship()` 共用一份口径：两个出口各拼一套的话，
-        社交层从不同接口拿到的「她在不在场景里」会对不上——那比没有这个字段更糟。
-        """
-        blockers = snap.get("blockers")
-        # 两个布尔走三态（B5 矩阵 D6）：`bool(snap.get(...))` 把「快照里没这个键」
-        # 读成 `False`——「不知道她在不在场景里」于是与「她明确不在」同形，社交层
-        # 会据此判定「可以开口」。缺键 = `None`，不是 `False`。
-        in_scene = _contract.tri_bool(snap, "in_scene")
-        can_enter = _contract.tri_bool(snap, "can_enter")
-        return {
-            "in_scene": None if in_scene is _contract.UNKNOWN else bool(in_scene),
-            "stage_name": _s(snap.get("stage_name")),
-            "turns_today": int(_num(snap.get("turns_today"))),
-            "cooldown_left": round(max(0.0, _num(snap.get("cooldown_left"))), 1),
-            "aftercare_left": round(max(0.0, _num(snap.get("aftercare_left"))), 1),
-            "libido": round(_num(snap.get("libido")), 1),
-            "base_libido": round(_num(snap.get("base_libido")), 1),
-            "can_enter": None if can_enter is _contract.UNKNOWN else bool(can_enter),
-            "blockers": (
-                [_s(item) for item in blockers if _s(item)]
-                if isinstance(blockers, list) else []
-            ),
-        }
+    # ─── 关系（按用户，只读）──────────────────────
 
     def _read_only_profile(self, core: Any, user_id: str) -> Dict[str, Any]:
         """只读取情绪档案：**不建条目、不 mark_dirty、不写 state**（P2-21）。
@@ -708,29 +542,6 @@ class CoreFacade:
         except Exception:
             return {}
         return record if isinstance(record, dict) else {}
-
-    def _intimacy_want(self, core: Any, user_id: str, stage: int, satisfy: float) -> str:
-        """一句「她这会儿想不想」——**只读、只描述状态，不下指令**。
-
-        措辞纪律照抄 `emotion.py`：说状态，不说行为约束；不写器官、不写情节。
-        社交层拿它当主动开口的由头，要不要说、怎么说由它自己定。
-        拿不到就空串（不编）。
-        """
-        profile = self._read_only_profile(core, user_id)
-        if not profile:
-            return ""
-        try:
-            libido = float(profile.get("libido", 0.0) or 0.0)
-            base = float(profile.get("base_libido", libido) or libido)
-        except (TypeError, ValueError):
-            return ""
-        if satisfy >= 60.0:
-            return "她这会儿还带着点他的余温，说话会软一点"
-        if libido - base >= 6.0 and libido >= 38.0:
-            return "她这会儿有点想他，忍着没说"
-        if stage >= 2:
-            return "她记得上一次，还没过去"
-        return ""
 
     # ─── 内部拼装（全部 try 兜住）───────────────────────
 
@@ -843,7 +654,7 @@ class CoreFacade:
         她自己的状态，没有关于**对方**的任何东西——于是说不了「阿哲，你上次说的那个
         面试怎么样了」，也根本叫不出名字。
 
-        **只读、不抛、不建条目**（与 `intimacy()` 同一条纪律）：
+        **只读、不抛、不建条目**：
 
         * 情绪档案用 `peek_user` 读；没有档案就按面板初始值给（`mood.label()` 同口径），
           绝不为了拼一份摘要调用 `mood.profile()`；
@@ -851,11 +662,8 @@ class CoreFacade:
         * 名片名与称呼走 `mood.call_name()`（nickname → display_name → ""），
           返回值里**不编名字**：真没有就是空串，社交层应该说「TA」；
         * `attention` 见 `_attention`，没有档案 → 空 dict；
-        * `intimacy` 直接复用 `self.intimacy()`（`want_line` 的授权逻辑原样不动）。
-
-        唯一可能的写动作在 `intimacy()` 里：`ccb.roll_day` 的按天结账（跨天一次），
-        那是既有行为、也是「计数不能停在昨天」的必要代价。
         """
+
         uid = _s(user_id)
         if not uid:
             return {}
@@ -898,7 +706,7 @@ class CoreFacade:
                 return float(default)
 
         # v3.0.3（联动 模型与导出 14）：模块头承诺「不猜」，但这里原来在无档案时把
-        # **配置初始值**当成这个人的好感/欲望/脾气返回，形状与真实档案完全一样。
+        # **配置初始值**当成这个人的好感/亲近/脾气返回，形状与真实档案完全一样。
         # 现在标出来：`known=false` + `affection_source="config_default"`。数字照给
         # （只加不改，旧消费方还能读），但消费方可以分清「这是他的档案」和「这是默认值」。
         if record:
@@ -951,16 +759,9 @@ class CoreFacade:
         said.sort(key=lambda row: -float(row.get("at") or 0.0))
         said = said[:5]  # 最近 5 条，新的在前
 
-        try:
-            intimacy = self.intimacy(role_id, uid)
-        except Exception:
-            intimacy = {}
-        if not isinstance(intimacy, dict):
-            intimacy = {}
-
         return {
             "user_id": uid,
-            # 有没有这个人的档案。false 时下面的好感/欲望/脾气是配置初始值，
+            # 有没有这个人的档案。false 时下面的好感/亲近/脾气是配置初始值，
             # 不是关于他的事实（联动 模型与导出 14）。
             "known": known,
             "affection_source": affection_source,
@@ -983,7 +784,6 @@ class CoreFacade:
             "peer_said_at": round(peer_said_at, 1),
             "her_said_at": round(her_said_at, 1),
             "said": said,
-            "intimacy": intimacy,
         }
 
     def _attention(self, core: Any, user_id: str, now: float,
@@ -1264,37 +1064,6 @@ class CoreFacade:
             base_affection = _num(profile.get("base_affection"), affection)
         else:
             affection = base_affection = initial_affection
-        # 亲密三键（P0-5）与 `intimacy()` 同源：CHANGELOG v2.27.13 声称契约导出了
-        # 它们，实际没有；`status` 这条路上补一份，社交层不必多调一次门面。
-        # v2.28.7 起直接读同一份 `intimacy_status()` 快照，多出来的「在不在场景里」
-        # 那一组字段与 `intimacy()` 逐字段一致——两处各拼一套迟早对不上。
-        try:
-            snap = core.intimacy_status(user_id)
-        except Exception as exc:
-            self._debug(f"relationship 快照失败: {exc}")
-            snap = {}
-        if not isinstance(snap, dict):
-            snap = {}
-        if snap:
-            done = _num(snap.get("done_count"))
-            satisfy = _num(snap.get("satisfy"))
-            last_at = _num(snap.get("last_at"))
-            stage = int(_num(snap.get("stage")))
-            fields = self._status_fields(snap)
-        else:  # 兜底：快照拿不到时，退回原来的三个 peek 键（老 Core / 内部异常）
-            try:
-                done = _num(core.scope.peek_user(user_id, "ccb_done_count", 0.0))
-                satisfy = _num(core.scope.peek_user(user_id, "ccb_satisfy", 0.0))
-                last_at = _num(core.scope.peek_user(user_id, "ccb_last_at", 0.0))
-                stage = int(_num(core.scope.peek_user(user_id, "ccb_stage", 0.0)))
-            except Exception:
-                done, satisfy, last_at, stage = 0.0, 0.0, 0.0, 0
-            fields = self._status_fields({})
-        if snap.get("allowed") is False:
-            # 名单外的人：亲密三键一律当「没有」，免得社交层拿一个本不该
-            # 开放的数字去决定主动不主动。
-            done, satisfy, last_at, stage = 0.0, 0.0, 0.0, 0
-            fields = self._status_fields({})
         last_interaction = _num(peek("last_interaction", 0.0))
         peer_said_at = _num(peek("peer_said_at", last_interaction))
         first_met = _num(peek("first_met", 0.0))
@@ -1317,11 +1086,6 @@ class CoreFacade:
             # 也不会把「好感被 override 钉成 100、涨幅为 0」的人误判成生人。
             "turns": int(_num(profile.get("turn_count"), 0.0) or 0),
             "first_met": round(first_met, 1),
-            "intimacy_done_count": done,
-            "intimacy_satisfy": round(satisfy, 1),
-            "intimacy_last_at": last_at,
-            "stage": stage,
-            **fields,
         }
 
     def _fingerprint_payload(self, core: Any, contract: Dict[str, Any],

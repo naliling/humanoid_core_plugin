@@ -133,14 +133,6 @@ QUALITY_KEYS = (
 REJECTS_KEY = "schedule_rejects"
 REJECTS_MAX = 12
 
-#: 她自己的私事（v3.1.18）：只有真的发生过才记一条，不进日程、不喂给生成。
-#: 写进日程会被下一轮生成当素材，于是同一件事反复重演——那就成了「每晚都有」。
-INTIMATE_KEY = "schedule_intimate"
-#: 同一天最多记几条：这不是计数任务，是「今天有没有过」这一层记性。
-INTIMATE_MAX_PER_DAY = 4
-#: 记完之后多久之内不再提（分钟）：身体需要缓，日程也不该连着两段都写这个。
-INTIMATE_REST_MINUTES = 180
-
 # 一段的时长边界：最短 3 分钟；清醒的事最长 3 小时；一觉最长 12 小时（跨午夜）。
 #
 # 下限原来是 15 分钟，是「微动作被写成半小时」那条链的第一环，三处叠在一起：
@@ -1054,11 +1046,6 @@ def body_reference_block(body: dict[str, Any] | None, now_text: str) -> str:
         lines.append(f"- 身体不适：{body['discomfort']}/100（越高越难受，别让她硬撑）")
     if "chill" in body:
         lines.append(f"- 觉得冷：{body['chill']}/100（越高越想添件衣服、喝口热的）")
-    if "arousal" in body:
-        lines.append(
-            f"- 身体想要亲近的程度：{body['arousal']}/100"
-            "（影响她愿不愿意靠近人，不影响她要不要做事）"
-        )
     if "social_desire" in body:
         lines.append(f"- 想跟人说话的程度：{body['social_desire']}/100（越高越想找人聊两句）")
     if "asleep" in body:
@@ -1258,9 +1245,6 @@ def segment_prompt(
     # 她今天整体是什么心境（v3.1.18）：一句状态 + 一句依据，只来自她自己的身体，
     # 不看任何一个人的好感。空串表示今天没有明显偏向，prompt 里连标题都不出现。
     mood: str = "",
-    # 最近三小时里有过私事时的一句身体状态（v3.1.18）：只写「身子还软着」这类，
-    # 不写细节、不当素材——日程里不排这种事。
-    intimate: str = "",
     # 她的物种（v3.1.33）：认出非人形时给一句「她是天马，没有手指和鞋」。空串
     # 表示还没认出来或是人形——那就不加这一段，旧调用一个字都不变。
     species: str = "",
@@ -1462,7 +1446,7 @@ def segment_prompt(
     extra_rules += (
         # 私事不进日程（v3.1.18）：日程会被下一轮生成当素材，写进去就会反复重演。
         # 只禁「排进日程」，不禁她在别处说自己想要什么——那是另一条线。
-        f"{rule_no}. 日程里不写亲密/性这类事：那是她自己的私事，不排进日常，"
+        f"{rule_no}. 日程里不写私密这类事：那是她自己的私事，不排进日常，"
         "也不许用替换词把它写进去。\n"
     )
     rule_no += 1
@@ -1531,11 +1515,6 @@ def segment_prompt(
     mood_block = ""
     if mood:
         mood_block = f"【她今天整体】{mood}\n\n"
-    # 身上的状态（v3.1.18）：最近有过私事时只给「身子还软着」这一句，
-    # 不写发生了什么；没有就是空串。
-    intimate_block = ""
-    if intimate:
-        intimate_block = f"【她身上的状态】{intimate}\n\n"
     # 她的身体形态（v3.1.33）：物种档案早就认出了小马，日程链路却一直按人写。
     # 只陈述事实（没有手指、没有鞋），不给「所以你要写……」的清单。
     species_block = ""
@@ -1574,7 +1553,6 @@ def segment_prompt(
         + night_line
         + interrupt_line
         + event_line
-        + intimate_block
         + asleep_heard_block
         + switch_block
         + suspended_block
@@ -3977,7 +3955,7 @@ class ScheduleService:
 
         removed = 0
         # 角色专属素材池（v3.1.40）：模型生成时没走词表，线上真写过
-        # 这类过于亲昵的肢体句子。整条删掉，指纹重建时再补新的。
+        # 这类过于亲密的肢体句子。整条删掉，指纹重建时再补新的。
         stored_mats = self._scope.get_self(ROLE_MATERIALS_KEY, [])
         if isinstance(stored_mats, list):
             kept = []
@@ -4721,8 +4699,6 @@ class ScheduleService:
         # 没到阈值时是空串，prompt 里连标题都不出现。
         mood_label, mood_reason = overall_mood(body)
         mood_text = f"{mood_label}（{mood_reason}）" if mood_label else ""
-        # 身上的状态（v3.1.18，B 的读侧）：最近三小时有过私事才给一句，否则空串。
-        intimate_text = self._intimate_rest_line(now)
         prompt = segment_prompt(
             cfg,
             now_text=now.strftime("%H:%M"),
@@ -4751,7 +4727,6 @@ class ScheduleService:
             materials=materials,
             slate=slate_text,
             mood=mood_text,
-            intimate=intimate_text,
             species=species_text,
             basics=basics_text,
             day_sleep_minutes=day_sleep,
@@ -5172,81 +5147,6 @@ class ScheduleService:
                 return str(self._clock.today_str() or "")
             except Exception:  # noqa: BLE001
                 return ""
-
-    def note_intimate(self, moment: float, minutes: float = 0.0) -> bool:
-        """记一条「今天确实发生过」的私事（v3.1.18）。
-
-        只在 `ccb.note_occurrence*` 真的记下账之后调用：日程这边不排这种事，也不
-        生成它，只记事实。同一天最多记 `INTIMATE_MAX_PER_DAY` 条——这不是计数任务，
-        是「今天有没有过」这一层记性；超过就不再记，免得它变成一件待办。
-        """
-        try:
-            at = float(moment)
-        except (TypeError, ValueError):
-            return False
-        # NaN/Inf 也会通过 `<= 0` 的比较（NaN 跟谁比都是 False），到这里才拦得住。
-        if not math.isfinite(at) or at <= 0:
-            return False
-        day = self._day_of(at)
-        try:
-            items = [
-                item
-                for item in (self._scope.get_self(INTIMATE_KEY, []) or [])
-                if isinstance(item, Mapping) and str(item.get("day") or "") == day
-            ]
-        except Exception:  # noqa: BLE001 - 记性坏了不该影响对话
-            items = []
-        if len(items) >= INTIMATE_MAX_PER_DAY:
-            return False
-        try:
-            span = max(0.0, float(minutes or 0.0))
-        except (TypeError, ValueError):
-            span = 0.0
-        items.append({"day": day, "at": at, "minutes": int(round(span))})
-        try:
-            self._scope.set_self(INTIMATE_KEY, items[-INTIMATE_MAX_PER_DAY:])
-        except Exception:  # noqa: BLE001
-            return False
-        return True
-
-    def intimate_today(self) -> int:
-        """今天记过几条私事（只给状态页看，不进 prompt）。"""
-        try:
-            day = self._clock.today_str()
-            items = self._scope.get_self(INTIMATE_KEY, []) or []
-        except Exception:  # noqa: BLE001
-            return 0
-        return sum(
-            1
-            for item in items
-            if isinstance(item, Mapping) and str(item.get("day") or "") == day
-        )
-
-    def _intimate_rest_line(self, now: Any) -> str:
-        """最近 `INTIMATE_REST_MINUTES` 里有过私事时，给一句身体状态。
-
-        给的是「身体还在缓」，不是「刚才做了什么」——日程里不写细节，也不把这件
-        事当素材喂回生成。没有就是空串，prompt 里连标题都不出现。
-        """
-        try:
-            items = self._scope.get_self(INTIMATE_KEY, []) or []
-            now_ts = float(now.timestamp())
-        except Exception:  # noqa: BLE001
-            return ""
-        day = self._day_of(now_ts)
-        latest = 0.0
-        for item in items:
-            if not isinstance(item, Mapping):
-                continue
-            if str(item.get("day") or "") != day:
-                continue
-            try:
-                latest = max(latest, float(item.get("at") or 0.0))
-            except (TypeError, ValueError):
-                continue
-        if latest <= 0 or now_ts - latest >= INTIMATE_REST_MINUTES * 60:
-            return ""
-        return "身子还软着，做什么都慢半拍，也不太想动"
 
     def _fact_evidence(self, persona: Persona | None, cfg: HumanoidConfig) -> str:
         """身份与事实依据只取自生效人设；用户补充偏好不是事实证据。"""
@@ -5804,8 +5704,6 @@ class ScheduleService:
             "quality_total": dict(self._scope.get_self(QUALITY_STATS_KEY, {}) or {}),
             # 被拒过的写法（v3.1.17）：下次不再进候选清单的那几句。
             "rejects": list(self._rejected_events()),
-            # 今天记过几条私事（v3.1.18）：只给状态页看，不进 prompt、不进日程。
-            "intimate_today": self.intimate_today(),
         }
 
     async def aclose(self):

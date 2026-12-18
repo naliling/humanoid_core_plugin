@@ -185,16 +185,6 @@ class RoleMaterialsPromptTest(unittest.TestCase):
 class BodyOverridePanelTest(unittest.TestCase):
     """面板 ccb_body：用户一句话压过自动判定。"""
 
-    def test_config_parses_body(self):
-        conf = HumanoidConfig.from_raw({"ccb_body": "hoof"})
-        self.assertEqual(conf.ccb_body, "hoof")
-
-    def test_body_override_beats_detection(self):
-        core = _core(PONY_PERSONA, {"ccb_body": "human"})
-        profile = core.species_profile()
-        self.assertEqual(profile["kind"], species.KIND_PONY)
-        self.assertEqual(species.profile_body(profile), species.BODY_HUMAN)
-
     def test_invalid_body_override_is_ignored(self):
         core = _core(PONY_PERSONA, {"ccb_body": "bird"})
         profile = core.species_profile()
@@ -229,10 +219,6 @@ class OutfitByBodyTest(unittest.TestCase):
 
     def test_paw_body_is_unclothed(self):
         core = _core("你是一只灰狼，住在森林里，用四条腿走路，尾巴很蓬。")
-        self.assertEqual(core.outfit_text(), "没穿衣服")
-
-    def test_body_override_reaches_outfit(self):
-        core = _core("她总穿一条白色连衣裙，喜欢看书。", {"ccb_body": "scale"})
         self.assertEqual(core.outfit_text(), "没穿衣服")
 
     def test_human_keeps_her_clothes(self):

@@ -251,40 +251,6 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("/拟人 参照名称", out[0])
         self.assertIn(main_module.__version__, out[0])
 
-    async def test_mood_commands(self) -> None:
-        self.raw["ccb"] = True
-        self.star._config_box.reload(self.raw)
-        group_event = FakeEvent("/好感度", private=False)
-        private_event = FakeEvent("/好感度", private=True)
-        core = self.star._core(private_event)
-        summary = core.mood.intimacy_summary("10001")
-        self.assertTrue(summary)
-
-        group = (await collect(self.star.cmd_mood(group_event)))[0]
-        private = (await collect(self.star.cmd_mood(private_event)))[0]
-        self.assertIn("情绪档案", group)
-        self.assertNotIn("亲近欲", group)
-        self.assertNotIn("门槛", group)
-        self.assertNotIn(summary, group)
-        self.assertIn("亲近欲", private)
-        self.assertIn("门槛", private)
-        self.assertIn(summary, private)
-
-        group_detail = (await collect(
-            self.star.cmd_mood_detail(FakeEvent("/情绪详情", private=False))
-        ))[0]
-        private_detail = (await collect(
-            self.star.cmd_mood_detail(FakeEvent("/情绪详情", private=True))
-        ))[0]
-        self.assertIn("情绪详细档案", group_detail)
-        self.assertNotIn("亲近欲", group_detail)
-        self.assertNotIn("门槛", group_detail)
-        self.assertNotIn(summary, group_detail)
-        self.assertIn("亲近欲", private_detail)
-        self.assertIn("门槛", private_detail)
-        self.assertIn(summary, private_detail)
-        self.assertIn("暂无情绪", (await collect(self.star.cmd_mood_log(FakeEvent("/情绪日志"))))[0])
-
     async def test_time_command(self):
         out = await collect(self.star.cmd_time(FakeEvent("/时间 上海")))
         self.assertIn("上海", out[0])
@@ -767,6 +733,28 @@ class MainIntegrationTest(unittest.IsolatedAsyncioTestCase):
         await self.star.on_message(FakeEvent("   "))
         await asyncio.sleep(0.02)
         self.assertEqual(core.mood.profile("99999").get("turn_count"), turns)
+
+    async def test_aso_expression_context_reaches_request_only_for_simulated_event(self):
+        sim = FakeEvent("在吗", sender="10001")
+        sim.set_extra("_aso_simulated", True)
+        sim.set_extra(
+            "_aso_sim_meta",
+            {"summary": "想问问 TA 到家没有", "kind": "care"},
+        )
+        req = FakeProviderRequest()
+        await self.star.inject_context(sim, req)
+        text = injected_text(req)
+        self.assertIn("本轮主动表达参考", text)
+        self.assertIn("想问问 TA 到家没有", text)
+        self.assertIn("表达关心", text)
+        # 同一事件/请求重放不重复追加。
+        await self.star.inject_context(sim, req)
+        self.assertEqual(injected_text(req).count("本轮主动表达参考"), 1)
+
+        normal = FakeEvent("在吗", sender="10001")
+        req2 = FakeProviderRequest()
+        await self.star.inject_context(normal, req2)
+        self.assertNotIn("本轮主动表达参考", injected_text(req2))
 
     async def test_terminate_is_idempotent_and_closes_session(self):
         await self.star._ensure_session()

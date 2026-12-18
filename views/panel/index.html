@@ -315,7 +315,7 @@ const SUBS = {
   now: "她现在的身体、心情与手上开着的事",
   day: "今天从早到晚，她过到哪一段了",
   mind: "她心里憋着的那几句，和向谁憋着",
-  self: "她对自己的认知、私生活主权与授权",
+  self: "她对自己的认知",
   goals: "她自己立的目标与推进到哪一步（只读）",
   memory: "她记得的事与做过的判断（只读）",
   roles: "接入哪个号、预置号、旧数据桶",
@@ -919,14 +919,13 @@ async function renderRelations(force) {
   const list = rows.length ? rows.map(function (x) {
     const aff = typeof x.affection === "number" ? x.affection : 0;
     const affText = typeof x.affection === "number" ? fmtNum(x.affection) : "—";
-    const lib = typeof x.libido === "number" ? fmtNum(x.libido) : "—";
     const agg = typeof x.aggression === "number" ? fmtNum(x.aggression) : "—";
     const when = [x.first_met ? "认识于 " + x.first_met : "", x.last_interaction ? "最后说话 " + x.last_interaction : ""].filter(Boolean).join("　·　") || "还没有互动记录";
     return '<div class="relrow" data-uid="' + esc(x.user_id) + '">'
       + '<div class="who"><b>' + esc(x.nickname || x.user_id) + "</b><span>" + esc(x.user_id)
       + (x.has_record ? "" : " · 还没有情绪档案") + (x.pinned != null ? " · 钉死 " + fmtNum(x.pinned) : "") + "</span>"
       + '<div class="relbar"><i style="width:' + Math.max(0, Math.min(100, aff)).toFixed(1) + '%"></i></div></div>'
-      + '<div class="nums"><span>好感 <i>' + affText + "</i></span><span>欲望 <i>" + lib + "</i></span><span>攻击 <i>" + agg + "</i></span><span>回合 <i>" + (x.turns || 0) + "</i></span></div>"
+      + '<div class="nums"><span>好感 <i>' + affText + "</i></span><span>攻击 <i>" + agg + "</i></span><span>回合 <i>" + (x.turns || 0) + "</i></span></div>"
       + '<div class="ops"><input type="number" min="0" max="100" step="1" data-rel value="' + (typeof x.affection === "number" ? x.affection : "") + '" />'
       + '<button class="btn" data-act="rel_aff">存好感</button>'
       + '<button class="btn" data-act="rel_clear">清事件</button></div>'
@@ -1056,10 +1055,10 @@ async function renderFree() {
     frow("精力值", "0 到上限，留空表示回满", numBox("energyVal", "", "min='0' step='1' placeholder='留空=满'") + "<button class='btn primary' data-act='energy'>写入</button>"),
     "当前 " + (snap.energy_now === undefined ? "读不到" : Math.round(snap.energy_now))));
 
-  const axes = [["affection", "好感"], ["libido", "欲望"], ["aggression", "攻击性"]];
+  const axes = [["affection", "好感"], ["aggression", "攻击性"]];
   cards.push(freeCard("情绪三条轴", [
-    "<div class='field'><label>对谁（用户 ID）</label><input id='freeUser' value='" + esc(state.user || "") + "' placeholder='例如 123456789'><div class='hint'>好感、欲望、攻击性都按人记；留空就只能改身体、日程与记事。</div></div>",
-    frow("轴", "好感 0~100 / 欲望 0~50 / 攻击性 0~100", "<select id='moodAxis'>" + axes.map(function (a) { return "<option value='" + a[0] + "'>" + a[1] + "</option>"; }).join("") + "</select>" + numBox("moodVal", "", "min='0' step='0.1' placeholder='数值'") + "<button class='btn primary' data-act='mood'>写入</button>"),
+    "<div class='field'><label>对谁（用户 ID）</label><input id='freeUser' value='" + esc(state.user || "") + "' placeholder='例如 123456789'><div class='hint'>好感、攻击性都按人记；留空就只能改身体、日程与记事。</div></div>",
+    frow("轴", "好感 0~100 / 攻击性 0~100", "<select id='moodAxis'>" + axes.map(function (a) { return "<option value='" + a[0] + "'>" + a[1] + "</option>"; }).join("") + "</select>" + numBox("moodVal", "", "min='0' step='0.1' placeholder='数值'") + "<button class='btn primary' data-act='mood'>写入</button>"),
   ].join(""), state.user ? "当前用户：" + state.user : "先填用户 ID"));
 
   const needs = snap.psyche_needs || [];
@@ -1367,13 +1366,12 @@ async function renderRoles(force) {
     "<div class=\"grid two\" style=\"margin-top:12px\">" + attachCard + presetCard + personaCard + legacyCard + failedCard + "</div>";
 }
 
-/* 自我页：认知条目 + 私生活与授权 */
-const PACE_TEXT = { steady: "平稳", slow: "慢热", fast: "急", varied: "多变", calm: "安静", playful: "爱闹" };
+/* 自我页：认知条目 */
 async function renderSelf(force) {
   const page = $("[data-page=\"self\"]");
   if (!page) return;
   const sub = $("#pageSub");
-  if (sub) sub.textContent = "她的自我认知、私生活主权与授权";
+  if (sub) sub.textContent = "她对自己的认知";
   if (!state.self || force) {
     page.innerHTML = "<div class=\"skel\"></div>";
     try { state.self = await call("self" + q(state.role, "")); }
@@ -1414,37 +1412,6 @@ async function renderSelf(force) {
     { op: "promote", label: "确认" },
     { op: "retire", label: "退役" },
   ]), "有争议的条目在注入时会带上不确定语气");
-
-  const p = d.private || {};
-  const privRows = p.available === false ? "<div class=\"hint\">私生活层还没起来。</div>" : [
-    rowKV("性子", PACE_TEXT[p.pace] || p.pace || "—"),
-    rowKV("独处需要", (p.solitude_need == null ? "—" : p.solitude_need + "%")),
-    rowKV("事后要缓", (p.aftercare_need == null ? "—" : p.aftercare_need + "%")),
-    rowKV("此刻倾向", (p.orientation_text || "—")),
-    rowKV("余韵", (p.recovery_left_minutes ? p.recovery_left_minutes + " 分钟" : "没有")),
-    rowKV("身体自主", p.autonomy || "—"),
-    (p.prefs && p.prefs.length ? rowKV("偏好", p.prefs.join("、")) : ""),
-    (p.boundaries && p.boundaries.length ? rowKV("边界", p.boundaries.map(function (b) { return (b.level === "hard" ? "【硬】" : "【软】") + (b.text || ""); }).join("、")) : ""),
-  ].join("");
-  const orientBtns = ["approach", "alone", "neutral"].map(function (v) {
-    const label = v === "approach" ? "想被靠近" : (v === "alone" ? "想自己待着" : "没倾向");
-    return "<button class=\"btn\" data-act=\"self\" data-op=\"orientation\" data-value=\"" + v + "\">" + label + "</button>";
-  }).join("");
-  const privCard = card("她的私生活", privRows + "<div class=\"row\"><div class=\"lbl\"><b>此刻的倾向</b><span class=\"hint\">切到「想自己待着」之后，她会在 6 小时内慢慢回到中性</span></div><div class=\"ctl\" style=\"gap:6px;flex-wrap:wrap\">" + orientBtns + "</div></div>");
-
-  const grants = p.grants || [];
-  const grantRows = grants.length ? grants.map(function (g) {
-    return "<div class=\"row\"><div class=\"lbl\"><b>" + esc(g.user_id) + "</b><span>" +
-      esc("第 " + g.level + " 级 · " + (g.basis || "没有写依据") + " · " + (g.since || "—") + (g.revoked ? " · 已撤回" : "")) +
-      "</span></div><div class=\"ctl\"><button class=\"btn\" data-act=\"self\" data-op=\"revoke\" data-user=\"" + esc(g.user_id) + "\">撤回</button></div></div>";
-  }).join("") : "<div class=\"hint\">还没有给任何人授权。</div>";
-  const grantCard = card("亲密授权", grantRows +
-    "<div class=\"field\"><label>授予某人（用户 ID）</label><div style=\"display:flex;gap:8px\">" +
-    "<input type=\"text\" id=\"grantUser\" placeholder=\"用户 ID\" style=\"flex:1\">" +
-    "<select id=\"grantLevel\"><option value=\"1\">第 1 级</option><option value=\"2\">第 2 级</option><option value=\"3\">第 3 级</option></select>" +
-    "<button class=\"btn primary\" data-act=\"self\" data-op=\"grant\">授予</button></div></div>",
-    "授权是她给出去的许可，带依据、可撤回；没有授权时按好感动态估计，那条会写明是估计");
-
   const editCard = card("改写一条", [
     "<div class=\"field\"><label>条目 ID（点上面「改写」会自动填进来）</label>",
     "<input type=\"text\" id=\"editId\" placeholder=\"条目 ID\"></div>",
@@ -1453,7 +1420,7 @@ async function renderSelf(force) {
     "<div class=\"row\"><div class=\"ctl\"><button class=\"btn primary\" data-act=\"self\" data-op=\"edit_apply\">保存改写</button></div></div>",
   ].join(""), "改写算一次 revision，原文会保留在历史里");
   page.innerHTML = "<div class=\"grid three\">" + head + "</div>" +
-    "<div class=\"grid two\" style=\"margin-top:12px\">" + stableCard + candCard + dispCard + privCard + grantCard + editCard + "</div>";
+    "<div class=\"grid two\" style=\"margin-top:12px\">" + stableCard + candCard + dispCard + editCard + "</div>";
 }
 
 /* 目标页：只读，目标由模型自己立 */
@@ -1916,21 +1883,8 @@ async function renderSettings(force) {
       + "<button class=\"btn ghost\" data-act=\"set_reset_group\" data-group=\"" + esc(g.id) + "\">整组恢复默认</button></div>"
       + rows + "</div></details>";
   }).join("");
-  // 紧凑卡片：把场内推进那 5 项从「自我与成人向」组里单独拎出来。
-  // 它们在设置页里属于一个四十多项的大组，折叠着要点开再往下找——
-  // 而这一组是「想不想用、怎么用」的直接开关，值钱程度和「间隔多少秒」不是一个量级。
-  const allItems = [];
-  groups.forEach(function (g) { (g.items || []).forEach(function (it) { allItems.push(it); }); });
   const byKey = {};
-  allItems.forEach(function (it) { byKey[it.key] = it; });
-  const intimateItems = allItems.filter(function (it) { return String(it.key).indexOf("intimate_") === 0; });
-  const intimateCard = intimateItems.length ? [
-    "<div class=\"card\" style=\"margin-bottom:12px\">",
-    "<div style=\"display:flex;gap:10px;align-items:baseline;justify-content:space-between;flex-wrap:wrap\">",
-    "<b>场内推进</b><span class=\"hint\">场景内累积兴奋度、判定谁先到、消耗体力、按亲密偏好反应</span></div>",
-    "<div class=\"hint\" style=\"margin:4px 0 8px\">需要「亲密场景模拟（ccb）」同时开启才生效；只给定性档位，不暴露百分数。</div>",
-    "<div class=\"rows\">" + intimateItems.map(rowHtml).join("") + "</div></div>",
-  ].join("") : "";
+  groups.forEach(function (g) { (g.items || []).forEach(function (it) { byKey[it.key] = it; }); });
   // 认主开了但名单空：这一层唯一的输入就是名单，空着等于整项不工作，
   // 而界面上它只是个「开着的开关」——不提示的话只能靠读文档才发现。
   const masterEnabled = !!(byKey["master_enabled"] && byKey["master_enabled"].value);
@@ -1940,9 +1894,9 @@ async function renderSettings(force) {
     "<div class=\"card\" style=\"margin-bottom:12px;border-color:#c9a227\">",
     "<b>认主已开启，但主人名单是空的</b>",
     "<div class=\"hint\" style=\"margin-top:4px\">名单是这一层唯一的输入：空着时不会注入任何身份说明，等于整项没开。",
-    "在下面「自我与成人向」组里填 <span class=\"mono\">master_qq</span>（一行一个纯数字 ID），或直接在本卡片下方搜索框里搜 master_qq。</div></div>",
+    "在下面「自我模型与认主」组里填 <span class=\"mono\">master_qq</span>（一行一个纯数字 ID），或直接在本卡片下方搜索框里搜 master_qq。</div></div>",
   ].join("") : "";
-  page.innerHTML = head + intimateCard + masterNotice + (shown ? body : "<div class=\"empty\">没有匹配的配置项。清掉搜索词，或点「看全部项」。</div>");
+  page.innerHTML = head + masterNotice + (shown ? body : "<div class=\"empty\">没有匹配的配置项。清掉搜索词，或点「看全部项」。</div>");
 }
 
 function isDirty(it) {

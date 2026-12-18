@@ -18,8 +18,6 @@ from . import self_model as _self_model
 from . import prompt_blocks as _prompt_blocks
 from . import body_voice as _body_voice
 from . import life_log
-from . import ccb as _ccb
-from . import intimate_bridge as _intimate
 from . import outfit
 from . import species
 from .clock import Clock, format_state_timestamp
@@ -27,7 +25,10 @@ from .diagnostics import note_reason
 from .config import HumanoidConfig
 from .link import SocialSignals, build_contract
 from .llm import LLMGateway, ProviderResolver
+from .mind import MindRuntime
 from .prompt_builder import PromptBuilder, sanitize_name
+from .jargon import JargonStore
+from .style_learning import StyleStore
 from .role_scope import RoleScope
 from .services.energy import EnergyService
 from .services.mood import MoodService
@@ -42,14 +43,14 @@ from .slots import slot_sleeps
 
 LOG_PREFIX = "[humanoid_life]"
 
-# 状态页的标签列宽（`/你的状态` 与 `/亲密状态` 共用一套排版：列对齐比 emoji 好读）。
+# 状态页的标签列宽（`/你的状态` 共用一套排版：列对齐比 emoji 好读）。
 STATUS_LABEL_WIDTH = 12
 
 
 def _status_row(label: str, value: str, note: str = "") -> str:
     """状态面板的一行：标签左对齐 + 值 + 可选中文备注。
 
-    做成模块级是为了让 `/亲密状态` 与 `/你的状态` 的「亲密」段**共用同一套排版**
+    做成模块级是为了让状态页各段**共用同一套排版**
     ——两处各写一份 `ljust` 的话，改一次列宽就会有一处对不齐。
     """
     base = f"  {label.ljust(STATUS_LABEL_WIDTH)}{value}"
@@ -210,14 +211,6 @@ class HumanoidCoreInstance:
         # 后台任务表与启动标志必须在**任何可能走到 `_spawn_background` 的构造步骤之前**
         # 就位：日程服务拿的就是这个绑定方法，构造链里已经有几条路径会调它。
         self._tasks: set[asyncio.Task] = set()
-        # v4.2.0：亲密记忆的待写队列。写库要等记忆桥接可用，而收场发生在
-        # 情绪读路径上（不能在那里 await 跨插件 IO）——这里只入队，真正的
-        # 写回由主插件在已注册的请求钩子里做，失败就留在队里下一条消息再补。
-        self._intimacy_memory_queue: list[dict[str, Any]] = []
-        self._intimacy_memory_warned = False
-        # 补写钩子：写库要跨插件（记忆桥在 main 层），Core 自己只提供时机。
-        # 由 main 在启动时注册；None = 没人接，队列照旧落盘等请求钩子。
-        self._intimacy_flusher: Optional[Callable[..., Any]] = None
         self._started = False
         self._rebasing = False
         self._fetch_json = fetch_json
@@ -232,8 +225,6 @@ class HumanoidCoreInstance:
 
         self._scope = RoleScope(state_store.data, role_id, state_store.mark_dirty)
         self._scope.set_mark_dirty(state_store.mark_dirty)
-        # 队列落盘（v4.3.0）：重启 / 崩溃后仍能补写；以前只活在进程里。
-        self._load_intimacy_queue()
 
         # 时区按角色分离：这个 bot 单独设过城市就用它自己的，没设过才用全局配置。
         # 两个机器人各改各的，互不影响。
@@ -325,6 +316,30 @@ class HumanoidCoreInstance:
         self.signals = SocialSignals(lambda: data_root)
 
         self.prompt_builder = PromptBuilder(self)
+        # 心智运行时：事件生命周期、情绪动力学、话题账本与投影注入。
+        self.mind = MindRuntime(self)
+        # v5.1.0：群黑话学习与表达偏好/回复避重（独立文件，不写 state.json）
+        try:
+            self.jargon = JargonStore(
+                self._state_store.path.parent,
+                self.role_id,
+                config_provider=config_provider,
+                gateway=self.gateway,
+                spawn=self._spawn_background,
+                logger=logger,
+                time_source=self.now_epoch,
+            )
+            self.style = StyleStore(
+                self._state_store.path.parent,
+                self.role_id,
+                config_provider=config_provider,
+                logger=logger,
+                time_source=self.now_epoch,
+            )
+        except Exception as exc:
+            self.jargon = None
+            self.style = None
+            logger.warning(f"{LOG_PREFIX} 黑话/表达偏好初始化失败: {exc}")
         self.engine_compat = _EngineCompat(self)
 
         # 叙事心理层（psyche）：增强，不替换。写在 state.json 旁边，
@@ -857,20 +872,6 @@ class HumanoidCoreInstance:
             return None
         return await self.persona_source.persona(self.role_id)
 
-    def _note_intimate_in_schedule(self, moment: float) -> None:
-        """把「今天确实发生过」记到日程的私事账上（v3.1.18，B 的写侧）。
-
-        日程这边不排这种事、也不生成它，只记一条事实：下次她自己的日程里会多一句
-        「身子还软着」，但不会出现「做了什么」。记失败不影响结算。
-        """
-        try:
-            schedule = getattr(self, "schedule", None)
-            if schedule is None:
-                return
-            schedule.note_intimate(float(moment))
-        except Exception:  # noqa: BLE001 - 记性坏了不该影响对话
-            pass
-
     def _schedule_body(self) -> dict:
         """日程重排用的身体参考数值：每次重排现取的活值，不是静态设定。
 
@@ -1091,6 +1092,13 @@ class HumanoidCoreInstance:
                 self.mood.note_end_intent(user_id, text)
             except Exception:
                 pass
+            try:
+                if is_group and self.jargon is not None:
+                    self.jargon.observe(text, user_id, umo=umo)
+                if self.style is not None:
+                    self.style.observe(text, user_id, is_group=is_group)
+            except Exception:
+                pass
 
         # 有人来找她了：给日程一个「要不要停下手上的事」的时机。
         # 只记账不重排——真正要不要重排由 refresh_due 与闸门（频率/预算/冷却）决定。
@@ -1112,59 +1120,6 @@ class HumanoidCoreInstance:
                 self._note_schedule_event(user_id, text, is_group=is_group, now=now)
             except Exception:
                 pass
-
-        # 亲密「到底发生过没有」：独立于 ccb 状态机（门槛 78 好感多数人够不着，
-        # 线上 9136 个用户条目里 ccb_done_count 全是 0）。只看正文，命中就记一次。
-        #
-        # **群里不记**（P0-1）：`ccb.evaluate` 的 `is_group` 是硬闸，可这条记录层
-        # 原来没有同一条闸——群里一句「你做了什么」照样 +1 次、照样结算好感/亲近欲/
-        # 攻击性。状态机说"这里绝不可能发生"，账上却在加，规矩自己破了。
-        # `readable()` 与 main.py 的同款判断一致：情绪层关着时她根本没有"这段关系"。
-        if not is_command and not is_group and self._ccb_gate_ok(user_id):
-            try:
-                # (P3）：安全闸已收进 `_ccb_gate_ok`。低龄 / 血缘人设**连账都不记**——
-                # 状态机那边已经拦了，这边不同口径的话，账上会留下"发生过 N 次"
-                # 而场景一次都没出过，比不拦更糟。
-                if _ccb.detect_occurrence(text):
-                    _us = self._scope.user_state(user_id)
-                    # v3.0.0（审核 P2-22 / B 的实现）：纯聊天文本命中必须在真实场景
-                    # 内才入账。以前任何私聊一句「我们亲密了」就能 +1 并写档案，
-                    # 绕过 38/50 门槛、场景分与冷却；社交层又拿 ccb_done_count 判断
-                    # 「是否发生过」。场景外直接返回 False，下面结算不会执行。
-                    if _ccb.note_occurrence_in_scene(_us, now):
-                        self._note_intimate_in_schedule(now)
-                        # 结算：明确拒绝 → 掉好感；到基线且不是第一次 → 多涨并降攻击。
-                        # P1：拒绝有两个来源——**他**这条消息在拒绝（他不想），
-                        # 或者**她**刚刚明确说过不要（她不想要）却仍然发生了。
-                        # 后者才是真正该扣好感的那种，所以两处都要看。
-                        _prof = self.mood.profile(user_id) or {}
-                        _eff = _ccb.occurrence_effects(
-                            _us, _prof,
-                            refused=_ccb.detect_refusal(text)
-                            or _ccb.refused_within(_us, now),
-                        )
-                        # 只走已有的公开 setter：好感一个、其余三个直接写档案。
-                        if "affection" in _eff:
-                            self.mood.set_affection(user_id, _eff["affection"])
-                        for _k in ("libido", "aggression"):
-                            if _k in _eff:
-                                _prof[_k] = _eff[_k]
-                        if _eff:
-                            self.mood.mark_dirty() if hasattr(self.mood, "mark_dirty") else None
-            except Exception:
-                pass
-
-        # (B + D）：场景内的姿势/位置感知与强制收场。
-        # 只在私聊——群里没有场景（`evaluate` 的 is_group 是硬闸）。
-        if not is_command and not is_group and self._ccb_gate_ok(user_id):
-            self._ccb_consent_user_turn(user_id, text, now)
-            self._ccb_end_if_stale(user_id, now)
-            self._ccb_note_intimacy(user_id, text, now)
-            self._ccb_note_scene_text(user_id, text, now, source="user")
-            # 场内推进（源自 fish_heart）：必须排在 ccb 那一串之后——它读的是
-            # 同一轮 consent / activity_at 刚写好的结果。反过来（先推进再判同意）
-            # 会让刚被拒绝的那一轮还推进一次，用户看到的就是「说了不要还在继续」。
-            self._intimate_advance(user_id, text, now)
 
         # 先把身体推进到「现在」，再记账：否则本轮用的是上一轮的困意与饥饿。
         if cfg.soma_enabled:
@@ -1188,6 +1143,18 @@ class HumanoidCoreInstance:
 
             last_ts = self._scope.get_user(user_id, "last_interaction")
             previous_message = self._scope.get_user(user_id, "last_message")
+            # 心智运行时：间隔只作为参数进事件账本与情绪，不写成每轮注入的句子。
+            try:
+                gap_seconds = max(0.0, float(now) - float(last_ts)) if last_ts else None
+            except (TypeError, ValueError):
+                gap_seconds = None
+            try:
+                self.mind.observe_inbound(
+                    user_id, text, now, gap_seconds=gap_seconds, is_group=is_group
+                )
+            except Exception as exc:
+                if self._log:
+                    self._log.debug(f"{LOG_PREFIX} 心智入站观察失败: {exc}")
             event = self.behavior.process_interval(
                 user_id=user_id,
                 now=now,
@@ -1416,63 +1383,6 @@ class HumanoidCoreInstance:
         # 只看 is_stale() 的话，「取不到天气」会变成「每条消息一次 HTTP 请求」。
         if self.weather.should_refresh():
             self._spawn_background(self.weather.refresh_async(), "weather-refresh")
-
-    def build_injection(
-        self,
-        user_id: str,
-        is_group: bool = False,
-        text: str = "",
-        user_name: str = "",
-        char_name: str = "",
-        memory_text: str = "",
-    ) -> str:
-        """拼本次请求要追加的事实块。
-
-        **不记互动**：时间间隔、情绪都在 `on_message` 里记过账，这里再记一次就会把
-        「上一次说话」推到当前这一条上，间隔永远算不出来。
-        但它并不是纯粹只读——`soma.advance()` 会把身体推进到此刻（身体本来就该随时间
-        自己走），注意力的在意度也可能回写（只限**已有**记录的用户，见 `behavior.care`）。
-
-        `memory_text` 由调用方（`main.inject_context`，异步）从记忆插件取好后传进来：
-        这里是同步的，不能在热路径上 await。空串表示没装记忆插件或这次没取到，
-        事实块照常拼，只是少那一句。
-        """
-        now = self.now_epoch()
-        if self.config.soma_enabled:
-            self.soma.advance(now)
-        events = self.behavior.consume_relevant_events(user_id, now)
-        # compute_agency 的基线来自 social_energy / energy，跟有没有事件无关；events 只是
-        # 往上叠增量。原来包了一层 `if events:`，于是她一天里绝大多数时候算出来的 agency
-        # 都是空的——而那恰恰是最该给模型的参考：精力足、社交意愿高的时候，模型不会知道
-        # 「她现在其实挺想说点什么」，只能自己从身体读数猜。
-        try:
-            agency = self.behavior.compute_agency(
-                events=events,
-                social_energy=self.social.value,
-                energy=self.energy.energy,
-            )
-        except Exception:
-            agency = {}
-        # 注意力三轴：上心程度要看 TA 这句活本身，所以得把原文递进去。
-        try:
-            interest = self.behavior.interest_state(user_id, now, text=text, is_group=is_group)
-        except Exception:
-            interest = {}
-        # 人设不进这里：以前会摘「说话方式」的原句传下去，结果人设里写给作者看的示例
-        # 对话原样进了每一轮聊天。AstrBot 已经把人设放进 system_prompt，不需要再搬一遍。
-        result = self.prompt_builder.build(
-            user_id, is_group, events=events, agency=agency, text=text,
-            interest=interest,
-            char_name=char_name or self.char_name(),
-            user_name=user_name,
-            memory_text=memory_text,
-        )
-        # v4.3.16：只注入采用过的关系理解；没有资料/记忆/明显情绪偏移时返回空串。
-        try:
-            rel_block = relationships.prompt_block(self._scope, user_id, now)
-        except Exception:
-            rel_block = ""
-        return (rel_block + "\n" + result) if (rel_block and result) else (rel_block or result)
 
     # -------------------- 叙事心理层（psyche）--------------------
 
@@ -1716,57 +1626,6 @@ class HumanoidCoreInstance:
         except Exception as exc:
             return f"决策面板读取失败：{exc}"
 
-    def self_consent(
-        self,
-        user_id: str,
-        *,
-        affection: Optional[float] = None,
-        base_affection: Optional[float] = None,
-        libido: Optional[float] = None,
-        base_libido: Optional[float] = None,
-        arousal: Optional[float] = None,
-    ):
-        """她这一侧对当前这个人的意愿/边界/余韵（None = 没启用，调用方走旧门槛）。"""
-        store = getattr(self, "self_store", None)
-        if store is None:
-            return None
-
-        def _num(value, default):
-            try:
-                out = float(value)
-            except (TypeError, ValueError):
-                return default
-            if out != out:  # NaN
-                return default
-            return out
-
-        try:
-            if not bool(getattr(self.config, "ccb_use_self_model", True)):
-                return None
-            prof = {}
-            try:
-                prof = self.scope.peek_user(user_id, "mood", {}) or {}
-            except Exception:
-                prof = {}
-            aff = _num(affection, _num(prof.get("affection"), 46.0))
-            lib = _num(libido, _num(prof.get("libido"), 34.0))
-            base_lib = _num(base_libido, _num(prof.get("base_libido"), lib))
-            ar = 50.0 if arousal is None else _num(arousal, 50.0)
-            floor = _num(getattr(self.config, "ccb_self_model_floor", 0.30), 0.30)
-            model = store.model()
-            return model.private_life.allows(
-                str(user_id or ""),
-                libido=lib,
-                base_libido=base_lib,
-                arousal=ar,
-                affection=aff,
-                floor=floor,
-                now=self.now_epoch(),
-            )
-        except Exception as exc:
-            self._log.debug(f"{LOG_PREFIX} 她那一侧的判断取不到，本轮走旧门槛: {exc}")
-            return None
-
     def self_model_block(self, user_id: str, *, text: str = "") -> str:
         """本轮递给模型的「她自己的底子」（稳定认知 1 行 + 目标 1 行，带冷却）。
 
@@ -1823,7 +1682,7 @@ class HumanoidCoreInstance:
             return ""
 
     def self_panel(self) -> str:
-        """`/拟人 自我`：她对自己的认知（稳定 / 候选 / 矛盾）+ 私生活那一层。"""
+        """`/拟人 自我`：她对自己的认知（稳定 / 候选 / 矛盾）。"""
         store = getattr(self, "self_store", None)
         if store is None:
             return "个人主体层未启用（配置里 self_model_enabled 关着，或初始化失败）。"
@@ -1856,7 +1715,6 @@ class HumanoidCoreInstance:
                 lines.append("她自己也拿不准的（有反证，暂时不作数）：")
                 for e in disputed[:8]:
                     lines.append("- " + e.id[:6] + " [" + e.kind + "] " + e.statement)
-            lines.extend(model.private_life.panel_lines(now=now))
             lines.append("改一条：/拟人 修正 <编号> <新的说法>；不要了：/拟人 撤销 <编号>")
             return "\n".join(lines)
         except Exception as exc:
@@ -2334,9 +2192,6 @@ class HumanoidCoreInstance:
             # 与上面同一个道理：漏在这里的话，旧 state 里那份没有 schedule 的契约会一直
             # 命中「其余键都没变 → return previous」，新块永远写不进去，而且不报错。
             "schedule",
-            # v4.1.0 新增的亲密功能开关与门槛块。同样是新键：不列在这里，旧 state
-            # 会一直认为「其余键都没变」而 return previous，社交层永远读不到 ccb。
-            "ccb",
             # v4.3.0 新增的角色级自我认知块。同一个坑：不列进来，旧 state 里没有
             # self_view 时其余键都没变 → return previous，社交层永远读不到她的自我。
             "self_view",
@@ -2461,133 +2316,56 @@ class HumanoidCoreInstance:
             current = float(self.scope.get_user(uid, "her_said_at", 0.0) or 0.0)
             if at > current:
                 self.scope.set_user(uid, "her_said_at", at)
-            # P1：她主动说出口的话也进 ccb 的账（含社交层代发的主动消息）。
             self.note_her_words(uid, text, now=at)
         except Exception as exc:
             if self._log:
                 self._log.debug(f"{LOG_PREFIX} 记录她主动发的话失败: {exc}")
 
-    def _ccb_finish_consent(self, user_id: str, state: Dict[str, Any], now: float, *, refused: bool = False) -> None:
-        """End a consent proposal or active scene without touching ordinary reply text."""
-        if refused:
-            state["ccb_refused_at"] = float(now)
-            state["ccb_pout_until"] = max(float(state.get("ccb_pout_until", 0.0) or 0.0), float(now) + _ccb.CCB_POUT_SECONDS)
-        _ccb.reset_scene(state)
-        _ccb.clear_consent(state)
-        state["ccb_aftercare_until"] = max(float(state.get("ccb_aftercare_until", 0.0) or 0.0), float(now) + _ccb.CCB_CONTINUE_TIMEOUT_SECONDS)
-        self._scope.mark_dirty()
-
-    def _ccb_consent_user_turn(self, user_id: str, text: str, now: float) -> None:
-        """Consume only the current user's consent response for a private CCB flow."""
-        try:
-            state = self._scope.user_state(user_id)
-            current = _ccb.consent_state(state)
-            if current == _ccb.CONSENT_CANDIDATE:
-                _ccb.clear_consent(state)
-                self._scope.mark_dirty()
-                return
-            if current in (_ccb.CONSENT_PROPOSED, _ccb.CONSENT_CONTINUE_PENDING):
-                timeout = _ccb.CCB_CONTINUE_TIMEOUT_SECONDS if current == _ccb.CONSENT_CONTINUE_PENDING else _ccb.CCB_CONSENT_TIMEOUT_SECONDS
-                if not _ccb._recent_stamp(state.get("ccb_consent_at"), now, timeout):
-                    self._ccb_finish_consent(user_id, state, now)
-                elif _ccb.detect_refusal_hard(text):
-                    self._ccb_finish_consent(user_id, state, now, refused=True)
-                elif _ccb.detect_consent(text):
-                    if _ccb.accept_consent(state, now):
-                        self._scope.mark_dirty()
-                else:
-                    self._ccb_finish_consent(user_id, state, now)
-                return
-            stage = float(state.get("ccb_stage", 0.0) or 0.0)
-            if stage > 0.0 and current != _ccb.CONSENT_ACTIVE:
-                self._ccb_finish_consent(user_id, state, now)
-                return
-            if current == _ccb.CONSENT_ACTIVE:
-                if _ccb.detect_refusal_hard(text):
-                    self._ccb_finish_consent(user_id, state, now, refused=True)
-                elif _ccb.detect_intimacy(text) or _ccb.detect_consent(text):
-                    state["ccb_activity_at"] = float(now)
-                    self._scope.mark_dirty()
-                else:
-                    self._ccb_finish_consent(user_id, state, now)
-        except Exception:
-            return
-
-    def _intimate_advance(self, user_id: str, text: str, now: float) -> None:
-        """推进一轮场内兴奋度 / 先后完事 / 体力（源自 fish_heart）。
-
-        调用条件是「ccb 已经在场景里且这一轮有新的输入」，其余判断全交给桥接层：
-        这里不重复 ccb 的任何门槛，否则两处门槛迟早不同步（一处改了另一处没改，
-        就会出现「ccb 说能、这一层说不能」静默失效）。
-
-        取不到任何一项时静默返回：推进失败最多是这一轮热度不动，绝不能
-        让消息处理链断在这里。
-        """
-        cfg = self.config
-        if not bool(getattr(cfg, "intimate_enabled", False)):
+    def note_mind_outbound(
+        self,
+        user_id: str,
+        text: str,
+        *,
+        turn_id: str = "",
+        sent_ok: bool = False,
+        now: float | None = None,
+    ) -> None:
+        """真实出站成功后提交本 turn 预留的心智事件；失败只释放，不表达。"""
+        if not user_id:
             return
         try:
-            state = self._scope.user_state(user_id)
-            if not isinstance(state, dict):
-                return
-            profile = self._scope.peek_user(user_id, "mood")
-            if not isinstance(profile, dict):
-                profile = {}
-            persona_prompt = self._persona_text() or ""
-            try:
-                energy = float(self.energy.energy)
-            except Exception:
-                energy = 100.0
-            affection = float(profile.get("affection", 0.0) or 0.0)
-            aggression = float(profile.get("aggression", 25.0) or 25.0)
-            # 疲劳取「精力见底」那一侧：100 能量 → 0 疲劳，0 能量 → 100 疲劳。
-            fatigue = max(0.0, min(100.0, 100.0 - energy))
-            try:
-                tired = bool(self.soma.wake_state().get("all_nighter_debt"))
-            except Exception:
-                tired = False
-            self._intimate.advance(
-                state,
-                text=text,
-                now=now,
-                config=cfg,
-                persona_prompt=persona_prompt,
-                affection=affection,
-                aggression=aggression,
-                fatigue=fatigue,
-                tired_sleep=tired,
-            )
-        except Exception:
-            return
+            if sent_ok and turn_id:
+                self.mind.observe_outbound(
+                    user_id, text, now, turn_id=turn_id, commit=True
+                )
+            elif turn_id:
+                self.mind.release_turn(user_id, turn_id, now)
+        except Exception as exc:
+            if self._log:
+                self._log.debug(f"{LOG_PREFIX} 心智出站提交失败: {exc}")
 
     def note_her_words(
         self, user_id: str, text: str, *, is_group: bool = False,
         now: float | None = None,
     ) -> None:
-        """她**刚说出口**的话也进 ccb 的账（P1：双边）。
+        """记下她**刚说出口**的话的时间。
 
-        为什么需要它：v2.28.5 之前 ccb 只有一个入口——**用户**说的话
-        （`on_message` → `detect_occurrence`）。她先说出口的、她在场景里描述的、
-        她主动开口的，一条都不算。于是「一辈子的次数」只有半本账，社交层
-        「有没有和对方亲密过」也只能看到一半。
-
-        两道闸，缺一不可：
-
-        1. **只在场景里记**（`ccb_stage > 0`）。她的回复是从注入里长出来的，
-           不设这道闸的话，模型复述一句内心状态就能自己把计数器刷上去——
-           那是自证，不是发生。
-        2. **她说「不要」是「不发生」**，不是「没记录」：记一笔 `ccb_refused_at`
-           并结束场景，不计数。用的是严格词表（见 `ccb.detect_refusal_hard`），
-           一次撒娇不该被判成拒绝。
-
-        与用户那一路共用 `ccb_event_dedup_at`：一件事只记一次，谁先说都一样。
+        社交层要区分「TA 沉默多久」和「她多久前开过口」，所以这里只加一个 user 级键
+        `her_said_at`，与情绪闸门无关——mood 关掉时它也照样要记。
+        另外，她自己刚说过身体上的事，就在这段时间内不再递身体事实，避免
+        「注入递一句→她说一遍→下一轮又递」的自我强化循环。
         """
         cfg = self.config
         body = str(text or "").strip()
         if not body:
             return
-        # 她说话的时间与 ccb 无关：社交层要区分「TA 沉默多久」和「她多久前开过口」，
-        # 所以这一笔在 ccb 闸门**之前**记（v3.0.0，联动 P2-3）。只加一个 user 级键。
+        if self.style is not None:
+            try:
+                self.style.note_reply(user_id, body)
+            except Exception:
+                pass
+        # 她说话的时间与情绪闸门无关：社交层要区分「TA 沉默多久」和「她多久前开过口」，
+        # 所以这一笔在情绪闸门**之前**记（v3.0.0，联动 P2-3）。只加一个 user 级键。
         try:
             moment = self.now_epoch() if now is None else float(now)
             current = float(self._scope.peek_user(user_id, "her_said_at", 0.0) or 0.0)
@@ -2604,121 +2382,9 @@ class HumanoidCoreInstance:
                 self._scope.set_self("body_echo_at", moment)
         except Exception:
             pass
-        if not bool(getattr(cfg, "ccb", False)) or is_group:
-            return
-        try:
-            if not self.mood.readable(
-                user_id, False,
-                enabled=cfg.mood_enabled,
-                in_group=cfg.mood_enabled_in_group,
-            ):
-                return
-        except Exception:
-            return
-        try:
-            state = self._scope.user_state(user_id)
-            # 
-            # 放在拒绝判定之前：判姿势与拒绝互不影响，先记下来更省事。
-            self._ccb_note_scene_text(user_id, body, moment, source="her")
-            consent = _ccb.consent_state(state)
-            if float(state.get("ccb_stage", 0.0) or 0.0) > 0 and consent != _ccb.CONSENT_ACTIVE:
-                self._ccb_finish_consent(user_id, state, moment)
-                return
-            if _ccb.detect_refusal_hard(body):
-                if consent in (_ccb.CONSENT_CANDIDATE, _ccb.CONSENT_PROPOSED, _ccb.CONSENT_ACTIVE, _ccb.CONSENT_CONTINUE_PENDING) or float(state.get("ccb_stage", 0.0) or 0.0) > 0:
-                    self._ccb_finish_consent(user_id, state, moment, refused=True)
-                return
-            if consent == _ccb.CONSENT_CANDIDATE and _ccb.detect_consent_proposal(body):
-                _ccb.mark_consent_proposal(state, moment)
-                self._scope.mark_dirty()
-                return
-            if (consent == _ccb.CONSENT_ACTIVE or float(state.get("ccb_stage", 0.0) or 0.0) > 0) and _ccb.detect_consent_proposal(body):
-                _ccb.request_continuation(state, moment)
-                self._scope.mark_dirty()
-                return
-            if consent in (_ccb.CONSENT_PROPOSED, _ccb.CONSENT_CONTINUE_PENDING):
-                return
-            if float(state.get("ccb_stage", 0.0) or 0.0) <= 0:
-                return
-            if not _ccb.detect_occurrence(body):
-                return
-            if not _ccb.note_occurrence(state, moment):
-                return
-            self._note_intimate_in_schedule(moment)
-            prof = self.mood.profile(user_id) or {}
-            eff = _ccb.occurrence_effects(state, prof, refused=False)
-            if "affection" in eff:
-                self.mood.set_affection(user_id, eff["affection"])
-            for key in ("libido", "aggression"):
-                if key in eff:
-                    prof[key] = eff[key]
-            self._scope.mark_dirty()
-        except Exception as exc:
-            if self._log:
-                self._log.debug(f"{LOG_PREFIX} 记录她的话（亲密）失败: {exc}")
-
     # ─── 
 
-    def ccb_body(self) -> dict:
-        """她的静态身体档案（**角色级**，所有用户共享）。
-
-        建好之后不再随每轮变化——这是用户明确要的「不管多久以后」。存 `self` 而不是
-        `users.*`，否则 10 个用户就存 10 份一模一样的她的身体数据。
-
-        v3.0.3（联动 main.py F6）：固定下来的判据是**配置值没变**，不是「键在不在」。
-        原来用 `float(getattr(...) or 60)` 读敏感度，面板允许的 0 被 `or` 静默换成 60，
-        而第一次写进档案之后永远不会再读配置——用户把敏感度改成 0、或改回别的值，
-        档案都不动（改了个寂寞）。现在 0 是合法值（走 `_cfg_num`），配置和档案对不上
-        就重算一次（纯计算，不动已经记下的账）。
-        """
-        cap_cm = self._cfg_num("ccb_body_depth_cap_cm", 14.0)
-        sensitivity = self._cfg_num("ccb_body_sensitivity", 60.0)
-        state = self._scope.self_state
-        current = state.get(_ccb.BODY_KEY)
-        if isinstance(current, dict) and "depth_cap_cm" in current:
-            # 与 `body_profile` 同一个取整口径（上限夹 [1,18] 留 1 位、敏感度夹 [0,100] 取整），
-            # 否则每轮都会因为 0.1 的浮点差判成「配置变了」而重建。
-            want_cap = round(max(1.0, min(18.0, cap_cm)), 1)
-            want_sens = int(max(0.0, min(100.0, sensitivity)))
-            if (
-                current.get("depth_cap_cm") == want_cap
-                and current.get("sensitivity") == want_sens
-            ):
-                return current
-            if self._log:
-                self._log.info(
-                    f"{LOG_PREFIX} 身体档案按新配置重建：深度上限 "
-                    f"{current.get('depth_cap_cm')}→{want_cap}cm，敏感度 "
-                    f"{current.get('sensitivity')}→{want_sens}"
-                )
-        profile = _ccb.body_profile(depth_cap_cm=cap_cm, sensitivity=sensitivity)
-        self._scope.set_self(_ccb.BODY_KEY, profile)
-        return profile
-
-    def ccb_partner(self, user_id: str) -> dict:
-        """对方（这个用户）的静态档案，**按人各一份**。同样初始化一次就固定。"""
-        state = self._scope.user_state(user_id)
-        length_cm = float(getattr(self.config, "ccb_partner_length_cm", 15.0) or 0.0)
-        cap_cm = float(getattr(self.config, "ccb_body_depth_cap_cm", 14.0) or 14.0)
-        # 「过深」是阈值判定，不参与动态计算：长度 × 最深阶段比例 <= 上限时，这一档
-        # 永远不可达。以前默认值 13 < 14 就是这种情况，而配置面板里看不出来——
-        # 只能靠一行启动日志说清楚。
-        if not getattr(self, "_ccb_depth_warned", False) and not _ccb.depth_reachable(length_cm, cap_cm):
-            self._ccb_depth_warned = True
-            if self._log:
-                self._log.warning(
-                    f"{LOG_PREFIX} ccb_partner_length_cm={length_cm:g} 在身体上限 "
-                    f"{cap_cm:g}cm 下永远到不了「过深」这一档；要恢复请调大长度或调小上限"
-                )
-        current = state.get(_ccb.BODY_LENGTH_KEY)
-        if isinstance(current, dict) and "length_cm" in current:
-            return current
-        profile = _ccb.partner_profile(length_cm=length_cm)
-        state[_ccb.BODY_LENGTH_KEY] = profile
-        self._scope.mark_dirty()
-        return profile
-
-    def _ccb_persona_prompt(self) -> str:
+    def _persona_prompt_text(self) -> str:
         """当前生效人设的正文（人设源缓存里的那份）。拿不到就用上次取到的那份。
 
         安全闸和「判不判得出女角色」都要它：两处各取一遍，一旦有一处取到的是
@@ -2737,39 +2403,31 @@ class HumanoidCoreInstance:
         except Exception:
             prompt = ""
         if prompt.strip():
-            self._ccb_persona_last = prompt
+            self._persona_last = prompt
             return prompt
-        return str(getattr(self, "_ccb_persona_last", "") or "")
+        return str(getattr(self, "_persona_last", "") or "")
 
-    def ccb_persona_text(self) -> str:
+    def persona_prompt_text(self) -> str:
         """安全闸/性别判定/物种识别共用的人设正文（带「上次取到的那份」兜底）。
 
-        与 `_ccb_persona_prompt` 同一个来源，独立成公开方法是给
+        与 `_persona_prompt_text` 同一个来源，独立成公开方法是给
         `prompt_builder._persona_prompt_text` 用的——注入层和状态层必须读同一份，
         否则会出现「注入里按小马写、安全闸按人类判」。
         """
-        return self._ccb_persona_prompt()
+        return self._persona_prompt_text()
 
     def species_profile(self) -> dict[str, Any]:
         """物种/身体结构档案（缓存按人设正文 + 面板覆盖）。
 
-        只读、判不出给空档；CCB 场景注入与契约导出共用这一份，避免两处各判一次
+        只读、判不出给空档；场景注入与契约导出共用这一份，避免两处各判一次
         出现「提示词说是小马、契约说是人类」。
         """
         try:
-            prompt = self._ccb_persona_prompt() or self._persona_text()
+            prompt = self._persona_prompt_text() or self._persona_text()
         except Exception:
             prompt = ""
-        try:
-            override = str(getattr(self.config, "ccb_species", "") or "")
-        except Exception:
-            override = ""
-        # v3.1.38：面板可以直接钉身体类型（human/hoof/paw/scale）。它比物种覆盖更
-        # 细——「她是兽人但有手」这种靠词表永远猜不准，用户填一格就定了。
-        try:
-            body_override = str(getattr(self.config, "ccb_body", "") or "").strip()
-        except Exception:
-            body_override = ""
+        override = ""
+        body_override = ""
         if body_override not in (
             species.BODY_HUMAN,
             species.BODY_HOOF,
@@ -2779,8 +2437,6 @@ class HumanoidCoreInstance:
             body_override = ""
         scope = getattr(self, "_scope", None)
         # **识别一次就固定**：认准了就写进角色状态，之后不再随人设文本抖动。
-        # 只有面板覆盖值变了才重算（那是用户明确改的）；人设改了想重认，
-        # 把 ccb_species 填一个值再清空即可。
         stored = None
         if scope is not None:
             try:
@@ -2841,7 +2497,7 @@ class HumanoidCoreInstance:
             except Exception:
                 stored = {}
         try:
-            prompt = self._ccb_persona_prompt() or self._persona_text()
+            prompt = self._persona_prompt_text() or self._persona_text()
         except Exception:
             prompt = ""
         try:
@@ -2863,171 +2519,11 @@ class HumanoidCoreInstance:
         info["age"] = role_basics.age_at(stored, today)
         return info
 
-    def ccb_safety(self) -> str:
-        """人设安全闸的判定结果（缓存按人设正文，避免每轮重跑正则）。
-
-        返回拒绝理由，空串表示允许。**从来没取到过人设**时放行——与
-        `looks_female` 的「判不出按女」同向：拿不到不等于有风险；真正兜底的是
-        总开关默认关闭。v2.28.13 起临时取不到会沿用上一次的正文（见
-        `_ccb_persona_prompt`），只有"一次都没拿到过"才真的空着。
-
-        **S7：放行但不能静默。** 一次都没取到人设时这道闸实际等于没生效，而用户
-        只会觉得"功能怪怪的"。所以第一次遇到空人设就记一条 warning——排查时至少
-        能在日志里看到它，而不是靠猜。
-        """
-        prompt = self._ccb_persona_prompt()
-        cached = getattr(self, "_ccb_safety_cache", None)
-        if isinstance(cached, tuple) and len(cached) == 2 and cached[0] == prompt:
-            return cached[1]
-        if not prompt.strip() and not getattr(self, "_ccb_safety_warned", False):
-            self._ccb_safety_warned = True
-            if self._log:
-                self._log.warning(
-                    f"{LOG_PREFIX} 拿不到人设正文，安全闸本轮不生效（年龄/血缘判断被跳过）"
-                )
-        reason = _ccb.safety_block(prompt)
-        self._ccb_safety_cache = (prompt, reason)
-        return reason
-
-    def ccb_settle(self, user_id: str, now: float) -> None:
-        """收场结算：**欲望必须真的退下去**。
-
-        旧行为是收场只扣 12 点精力，而亲近欲（ccb 的主门槛）不但不退，
-        `occurrence_effects` 还会 +2/+3 —— 等于每做一次都自己给自己续火，
-        下一次触发更近。那不成立。
-
-        这里**只做一件事**：亲近欲按 `ccb_refractory_libido` 回落（默认 12，可配，
-        0 = 不回落）。`peak` 不在这里记——由调用方（`emotion.py` 拿到 moment 之后）
-        写账本，因为峰值只有那边看得到。
-
-        只动 libido，不动好感——好感是长线，不该被一次性事件拉下来。
-
-        `now` 只为兼容既有调用签名保留（调用方按位置传），本函数不用它。
-        """
-        drop = 0.0
-        try:
-            drop = float(getattr(self.config, "ccb_refractory_libido", 12.0) or 0.0)
-        except (TypeError, ValueError):
-            drop = 12.0
-        if drop > 0:
-            try:
-                self.mood.note_refractory(user_id, drop)
-            except Exception as exc:
-                if self._log:
-                    self._log.debug(f"{LOG_PREFIX} 欲望回落失败: {exc}")
-
-    # -------------------- 亲密记忆待写队列 --------------------
-    # 上限 200：一次请求最多补写 2 条（见 main.INTIMACY_WRITE_BATCH_MAX），但队列
-    # 本身要能扛过一段没人说话的时间——收场之后往往正好没人再来，队列一丢，
-    # 「她和他在那一场里做过」就永远进不了记忆（报告 P1）。
-    INTIMACY_MEMORY_QUEUE_MAX = 200
-
-    def queue_intimacy_memory(
-        self,
-        user_id: str,
-        content: str,
-        *,
-        umo: str = "",
-        key: str = "",
-        occurred_at: float = 0.0,
-        importance: float = 0.6,
-    ) -> None:
-        """把「这一场发生过」放进待写队列；同一场（key 相同）只留一条。
-
-        为什么不在收场处直接 await 写库：那一层在情绪读路径上，被每条消息、
-        每次重放调用；跨插件写回一旦卡住，回复也跟着卡。队列把「记录事实」
-        与「忍受对面超时」拆开，失败也不丢——下一轮注入时还会再试。
-
-        队列落盘（v4.3.0）：存在 `roles[role]["self"]["intimacy_pending"]`，
-        重启 / 崩溃后仍然补写。重放安全靠幂等键：写成功后才 `drop` 并从盘上删掉，
-        万一崩在两者之间，重启重放一次也只会被对面的幂等键挡掉，不会变成两条。
-        """
-        text = str(content or "").strip()
-        if not text or not user_id:
-            return
-        stamp = str(key or "")
-        if not stamp:
-            # 没有稳定键就不入队：内容摘要会把「相似但不同场」的两场并成一条。
-            if not self._intimacy_memory_warned and self._log:
-                self._intimacy_memory_warned = True
-                self._log.warning(f"{LOG_PREFIX} 亲密记忆缺少稳定键，本轮不记录")
-            return
-        try:
-            moment = float(occurred_at or 0.0)
-        except (TypeError, ValueError):
-            moment = 0.0
-        item = {
-            "user_id": str(user_id),
-            "content": text,
-            "umo": str(umo or self._scope.get_self("last_umo", "") or ""),
-            "key": stamp,
-            "occurred_at": moment,
-            "importance": float(importance),
-        }
-        # 同一场重复调用（一条消息触发多次读路径）只保留一条，位置更新到最后。
-        self._intimacy_memory_queue = [
-            old for old in self._intimacy_memory_queue
-            if not (old.get("user_id") == item["user_id"] and old.get("key") == item["key"])
-        ]
-        self._intimacy_memory_queue.append(item)
-        overflow = len(self._intimacy_memory_queue) - self.INTIMACY_MEMORY_QUEUE_MAX
-        if overflow > 0:
-            self._intimacy_memory_queue = self._intimacy_memory_queue[overflow:]
-        self._save_intimacy_queue()
-
-    def peek_intimacy_memory(self) -> Optional[dict]:
-        """看队首那条（不弹出）：写成功才 drop，失败留在原处。"""
-        return self._intimacy_memory_queue[0] if self._intimacy_memory_queue else None
-
-    def drop_intimacy_memory(self, item: dict) -> None:
-        """写成功之后移除；按对象身份比对，避免误删同键的新条目。"""
-        if not self._intimacy_memory_queue:
-            return
-        if self._intimacy_memory_queue[0] is item:
-            self._intimacy_memory_queue.pop(0)
-        else:
-            self._intimacy_memory_queue = [
-                row for row in self._intimacy_memory_queue if row is not item
-            ]
-        self._save_intimacy_queue()
-
-    def set_intimacy_flusher(self, flusher: Optional[Callable[..., Any]]) -> None:
-        """注册「把待写队列真正写进记忆库」的回调（main 层提供，可 await）。"""
-        self._intimacy_flusher = flusher
-
-    def _load_intimacy_queue(self) -> None:
-        """从角色 self 区恢复待写队列（v4.3.0）。
-
-        单独成一个方法是为了能被「重启」测试直接调用：构造里只是调它一次，
-        恢复规则（只留 dict、按上限截断）不依赖其它字段。
-        """
-        scope = getattr(self, "_scope", None)
-        if scope is None:
-            return
-        try:
-            pending = scope.get_self("intimacy_pending", [])
-        except Exception:
-            return
-        if isinstance(pending, list):
-            self._intimacy_memory_queue = [
-                row for row in pending if isinstance(row, dict)
-            ][-self.INTIMACY_MEMORY_QUEUE_MAX:]
-
-    def _save_intimacy_queue(self) -> None:
-        """队列落盘。失败只记日志：下一次入队/出队会再试。"""
-        try:
-            self._scope.set_self(
-                "intimacy_pending", list(self._intimacy_memory_queue)
-            )
-        except Exception as exc:
-            if self._log:
-                self._log.debug(f"{LOG_PREFIX} 亲密记忆队列落盘失败: {exc}")
-
     def _cfg_num(self, name: str, default: float) -> float:
         """读一个数值配置；缺失 / None / 坏值退回默认值。
 
         **0 是合法值**，所以不能用 `value or default`——面板上把
-        `ccb_libido_rise` 调成 0 是「关掉涨幅这一道闸」，被 `or` 吞掉就变成
+        `涨幅门槛` 调成 0 是「关掉涨幅这一道闸」，被 `or` 吞掉就变成
         "用默认的 4"了（`services/mood.py` 的 `_num_or` 已经为同一件事留过注释）。
         """
         try:
@@ -3037,411 +2533,6 @@ class HumanoidCoreInstance:
             return float(raw)
         except (TypeError, ValueError):
             return float(default)
-
-    def intimacy_status(self, user_id: str) -> dict:
-        """她对某个人的亲密状态：**只读快照**（状态页 / `/亲密状态` / 门面共用）。
-
-        「只读」在这里有两条具体含义，少一条都会变成线上事故：
-
-        1. **不建壳**：档案与计数一律走 `peek_user`，看完就走。`mood.profile()`
-           会给没档案的人现建一份——门面是每轮都可能被问一句的入口，用它等于
-           给每个问过的人都留一条永久空壳（`RoleScope.peek_user` 的注释里已经
-           为这件事踩过一轮）。
-        2. **不推进场景**：不写 `ccb_stage` / `ccb_satisfy` / `ccb_turns`，
-           看状态不等于"又做了一次"。
-
-        唯一的写动作是 `roll_day()` 的按天结账：跨天之后「当天次数」必须归零，
-        否则昨天打满 8 次的人今天永远读回 8，`evaluate()` 永远 return None，
-        场景再也不进行——用户看到的「计数不会变 + ccb 再也不触发」就是这条链。
-        它每天最多触发一次，且只在真正跨天时 `mark_dirty()`。
-
-        返回 `{}` 表示拿不到（没有 user_id / 内部异常），调用方按「不知道」处理。
-        """
-        uid = str(user_id or "").strip()
-        if not uid:
-            return {}
-        cfg = self.config
-        try:
-            now = float(self.now_epoch())
-        except Exception:
-            now = time.time()
-
-        # 有没有这个用户的条目：只用 peek 判断，判断本身不能把人建出来。
-        # 一个条目里只要出现过任何一笔 ccb 账，就说明它是真实存在的老条目，
-        # 可以安全地拿 `user_state()` 引用（它只 `setdefault`，不会新建）；
-        # 否则用空 dict 现算——与「没有任何 ccb 记录」等价。这里要扫全部
-        # `STATE_KEYS`：只扫几个"主键"的话，一个只有 `ccb_scene_score` /
-        # `ccb_intimacy_at` 的条目会被当成不存在，刚拿到的模型分就被丢掉了。
-        exists = any(
-            self._scope.peek_user(uid, key) is not None for key in _ccb.STATE_KEYS
-        )
-        state = self._scope.user_state(uid) if exists else {}
-        if exists and _ccb.roll_day(state, now, tz=self.clock.tz):
-            self._scope.mark_dirty()
-
-        mood = self._scope.peek_user(uid, "mood", None)
-        mood = mood if isinstance(mood, dict) else {}
-
-        def mood_num(key: str, default: float) -> float:
-            raw = mood.get(key)
-            if raw is None:
-                return float(default)
-            try:
-                value = float(raw)
-            except (TypeError, ValueError):
-                return float(default)
-            return value if value == value else float(default)  # NaN
-
-        initial_libido = self._cfg_num("mood_initial_libido", 34.0)
-        initial_affection = self._cfg_num("mood_initial_affection", 46.0)
-        libido = mood_num("libido", initial_libido)
-        base_libido = mood_num("base_libido", libido)
-        affection = mood_num("affection", initial_affection)
-        base_affection = mood_num("base_affection", affection)
-        try:
-            energy = float(self.energy.energy)
-        except Exception:
-            energy = 100.0
-
-        # 进门判断的两项输入与 `emotion._ccb_line` 同口径：模型分过期当"不知道"，
-        # 兜底信号看 15 分钟内有没有亲密意图。只读快照里不新鲜的分等于没有。
-        raw = _ccb.read_state(state) if state else {}
-        scene_at = raw.get("ccb_scene_at", 0.0)
-        scene_score = raw.get("ccb_scene_score", -1.0)
-        if not _ccb.scene_score_fresh(scene_at, now):
-            scene_score = -1.0
-        intimacy_hint = (now - raw.get("ccb_intimacy_at", 0.0)) <= _ccb.CCB_INTIMACY_WINDOW
-
-        # 她刚被强迫过：写侧把 `ccb_coerced_at` 放在 mood 子字典里，判定要和
-        # `emotion.ccb_coerced_within` 用同一份逻辑，不然面板说"能进"、实际进不去。
-        coerced = False
-        try:
-            from .emotion import ccb_coerced_within
-
-            coerced = bool(ccb_coerced_within(state, now))
-        except Exception:
-            coerced = False
-
-        snap = _ccb.scene_status(
-            state,
-            now,
-            libido=libido,
-            base_libido=base_libido,
-            affection=affection,
-            base_affection=base_affection,
-            energy=energy,
-            persona_prompt=self._ccb_persona_prompt(),
-            safety_reason=self.ccb_safety(),
-            coerced=coerced,
-            scene_score=scene_score,
-            intimacy_hint=intimacy_hint,
-            libido_min=self._cfg_num("ccb_libido_min", _ccb.CCB_LIBIDO_MIN),
-            libido_rise=self._cfg_num("ccb_libido_rise", _ccb.CCB_LIBIDO_RISE),
-            affection_min=self._cfg_num("ccb_affection_min", _ccb.CCB_AFFECTION_MIN),
-            affection_rise=self._cfg_num("ccb_affection_rise", _ccb.CCB_AFFECTION_RISE),
-            affection_deep=self._cfg_num("ccb_affection_deep", _ccb.CCB_AFFECTION_DEEP),
-            # 每日封顶没有配置项（`CCB_DAILY_MAX` 是常量），但状态页要说「今日 n/8」，
-            # 所以照样走同一个参数，值来自模块常量。
-            daily_max=_ccb.CCB_DAILY_MAX,
-            tz=self.clock.tz,
-        )
-        enabled = bool(getattr(cfg, "ccb", False))
-        allowed = _ccb.allowed_for(cfg, user_id)
-        snap["enabled"] = enabled
-        snap["allowed"] = allowed
-        if not enabled:
-            # 开关关着时整条功能不生效：历史数字照给（那是真的发生过），但
-            # 「能不能进」一律给不能——说"能"就是骗人，而用户会照着它去试。
-            snap["in_scene"] = False
-            snap["stage_name"] = ""
-            snap["cooldown_left"] = 0.0
-            snap["aftercare_left"] = 0.0
-            snap["can_enter"] = False
-            # 用户看的文案不带配置键名：`ccb=false` 是面板里的变量名，
-            # 对读状态页的人（可能就是这个用户）没有意义（联动 main.py F12）。
-            snap["blockers"] = ["亲密场景没有开启。"]
-        elif not allowed:
-            # 名单外的人：历史数字照给（那是真发生过的），但「能不能进」与
-            # 原因一律不谈——把亲近欲和差多少摆给朋友看，是这套名单要避免的事。
-            snap["in_scene"] = False
-            snap["stage_name"] = ""
-            snap["cooldown_left"] = 0.0
-            snap["aftercare_left"] = 0.0
-            snap["can_enter"] = False
-            snap["blockers"] = ["这部分没有对你开放。"]
-        return snap
-
-    def intimacy_rows(self, user_id: str) -> list[str]:
-        """「亲密」段的每一行（`/你的状态` 与 `/亲密状态` 共用同一份数据与排版）。
-
-        只装数字与中文说明，不装标题：两个入口的抬头不一样（状态页有自己的小标题，
-        指令那边是「亲密 · uid」）。`cfg.ccb` 关着时返回空列表——那一段整个不出现。
-        """
-        if not user_id or not bool(getattr(self.config, "ccb", False)):
-            return []
-        if not _ccb.allowed_for(self.config, user_id):
-            return []
-        snap = self.intimacy_status(user_id)
-        if not snap:
-            return []
-        rows: list[str] = []
-
-        lib = float(snap.get("libido") or 0.0)
-        base = float(snap.get("base_libido") or 0.0)
-        lo = float(snap.get("libido_min") or 0.0)
-        lo_cfg = float(snap.get("libido_min_config") or lo)
-        need = float(snap.get("libido_rise_need") or 0.0)
-        # 面板上配的门槛高于「基线 + 每天能涨的量」时按可达值算——这里把两个数
-        # 都写出来，否则用户会以为是 bug（面板说他差 8 点，实际永远差不到）。
-        reach_note = ""
-        if lo_cfg - lo > 1e-6:
-            reach_note = f"（面板 {lo_cfg:.0f} 超出可达上限，按可达值算）"
-        rows.append(_status_row(
-            "亲近欲", f"{lib:.0f}/50",
-            f"基线 {base:.0f}，{_ccb.delta_text(lib - base)}"
-            f" · 门槛 {lo:.0f}/Δ{need:.0f} → {_ccb.threshold_text(lib, base, lo, need)}"
-            f"{reach_note}",
-        ))
-        # 好感那一行只提门槛：具体数值在上面「关系」段已经有了，重复一遍反而
-        # 让「哪一行才是主数据」变模糊。
-        aff = float(snap.get("affection") or 0.0)
-        base_aff = float(snap.get("base_affection") or 0.0)
-        aff_lo = float(snap.get("affection_min") or 0.0)
-        aff_need = float(snap.get("affection_rise_need") or 0.0)
-        rows.append(_status_row(
-            "好感门槛", f"{aff:.0f}/100",
-            f"门槛 {aff_lo:.0f}/Δ{aff_need:.0f}"
-            f" → {_ccb.threshold_text(aff, base_aff, aff_lo, aff_need)}"
-            f"（深入档 {float(snap.get('affection_deep') or 0):.0f}）",
-        ))
-
-        turns = int(snap.get("turns_today") or 0)
-        daily_max = int(snap.get("daily_max") or 0)
-        if snap.get("expired"):
-            rows.append(_status_row(
-                "场景", "已闲置过期",
-                f"上次 {_ccb.duration_text(snap.get('last_ago'))}前，"
-                f"她下一句话就会清掉 · 今日 {turns}/{daily_max}",
-            ))
-        elif snap.get("in_scene"):
-            rows.append(_status_row(
-                "场景", f"进行中 · {snap.get('stage_name') or '（阶段未知）'}",
-                f"满足 {float(snap.get('satisfy') or 0):.0f}/100 · 今日 {turns}/{daily_max}",
-            ))
-        else:
-            # 余韵不算「在场景里」（那时 ccb_stage 已经归零），由下面单独的余韵行说。
-            rows.append(_status_row("场景", "未开始", f"今日 {turns}/{daily_max}"))
-
-        # v2.28.11：这一场谁在动（只统计到场景里，不额外花 token）。
-        if snap.get("in_scene"):
-            try:
-                her = int(float(self._scope.peek_user(user_id, "ccb_her_acts", 0.0) or 0.0))
-                his = int(float(self._scope.peek_user(user_id, "ccb_his_acts", 0.0) or 0.0))
-            except (TypeError, ValueError):
-                her = his = 0
-            if her + his > 0:
-                rows.append(_status_row(
-                    "谁在动", f"她 {her} · 他 {his}",
-                    "这一场累计动作次数（只是记账，不参与判定）",
-                ))
-
-        aftercare = float(snap.get("aftercare_left") or 0.0)
-        if aftercare > 0:
-            rows.append(_status_row(
-                "余韵", f"还剩 {_ccb.duration_text(aftercare)}", "刚收场，说话还软"
-            ))
-        cooldown = float(snap.get("cooldown_left") or 0.0)
-        if cooldown > 0:
-            rows.append(_status_row(
-                "冷却", f"还要 {_ccb.duration_text(cooldown)}", "进新的一场要等这么久"
-            ))
-
-        done = int(snap.get("done_count") or 0)
-        rows.append(_status_row("一辈子", f"{done} 次"))
-        last_ago = float(snap.get("last_ago") or 0.0)
-        if last_ago > 0:
-            rows.append(_status_row("上次", f"{_ccb.duration_text(last_ago)}前"))
-
-        blockers = [str(item) for item in (snap.get("blockers") or []) if str(item)]
-        if snap.get("in_scene"):
-            rows.append(_status_row("能进入", "（场景中，不适用）", "续场不受冷却/封顶限制"))
-        elif snap.get("can_enter"):
-            rows.append(_status_row("能进入", "能", "条件都够了"))
-        else:
-            rows.append(_status_row("能进入", "不能", "；".join(blockers) or "原因未知"))
-        return rows
-
-    def intimacy_text(self, user_id: str) -> str:
-        """`/亲密状态` 的正文：与状态页同一份数据，只是带个头。
-
-        排版交给 `intimacy_rows()`，两个入口共用——各拼一套的话，改了一处之后
-        指令与面板说的就是两件事。
-        """
-        if not bool(getattr(self.config, "ccb", False)):
-            # 不带配置键名（联动 main.py F12）：读这句话的是用户，不是维护者。
-            return "亲密场景没有开启。"
-        if not _ccb.allowed_for(self.config, user_id):
-            return "这部分没有对你开放。"
-        rows = self.intimacy_rows(user_id)
-        if not rows:
-            return "亲密场景没有开启，或没有可显示的数据。"
-        return "\n".join([f"亲密 · {user_id}", *rows])
-
-    def _ccb_gate_ok(self, user_id: str) -> bool:
-        """亲密层的总闸：开关 + 白名单 + 安全闸 + 情绪层可读。
-
-        以前这条判断在两处各写了一遍（记账一处、场景一处），而且两处**都不一样**：
-        记账那处有白名单/安全闸/readable，场景那处只有 `cfg.ccb`。于是：
-        白名单外的用户、低龄/血缘人设、情绪层关掉的角色，都能照样触发
-        「场景内的姿势/位置感知与强制收场」——一边说"这里绝不可能发生"，
-        一边在推进场景状态。这里收成一个入口，两边共用。
-        """
-        cfg = self.config
-        if not bool(getattr(cfg, "ccb", False)):
-            return False
-        if not _ccb.allowed_for(cfg, user_id):
-            return False
-        if self.ccb_safety():
-            return False
-        try:
-            return bool(
-                self.mood.readable(
-                    user_id,
-                    False,
-                    enabled=cfg.mood_enabled,
-                    in_group=cfg.mood_enabled_in_group,
-                )
-            )
-        except Exception:
-            return False
-
-    def _ccb_note_intimacy(self, user_id: str, text: str, now: float) -> None:
-        """记一次"这句话有亲密意图"的时刻。
-
-        它是**兜底信号**：模型分拿不到（没配分析 provider / 调用失败 / 这一批
-        还没跑）时，进门判断退回它。只在"有没有"上做一次廉价判断，不承担
-        主判断——主判断是模型给的 `scene` 分。
-        """
-        try:
-            if not bool(getattr(self.config, "ccb", False)):
-                return
-            if not _ccb.allowed_for(self.config, user_id):
-                return
-            if not _ccb.detect_intimacy(text):
-                return
-            state = self._scope.user_state(user_id)
-            state["ccb_intimacy_at"] = float(now)
-            self._scope.mark_dirty()
-        except Exception:
-            pass
-
-    def _ccb_note_scene_text(self, user_id: str, text: str, now: float, *,
-                             source: str = "user") -> None:
-        """从一句话里更新姿势 / 位置，并记进场景账本（B 的动态感知 + D 账本）。
-
-        **两个来源都要扫**（`source` 只是日志标签）：
-        姿势/位置绝大多数是**她自己**在正文里写出来的，只扫用户那句会漏掉大半。
-        这是"判断好不好"最直接的一条改进。
-
-        三件事按顺序做：
-        1. 判姿势 / 位置（带否定护栏与歧义丢弃）；
-        2. 只有当值**真的变了**才写状态、才记账（不记每一轮）；
-        3. `ccb_scene_log_debug` 打开时，把"谁说的、命中哪个词、判成什么"
-           写进 debug 日志——判错了才查得动，判不出才知道要不要加词。
-        """
-        try:
-            if not bool(getattr(self.config, "ccb", False)):
-                return
-            cfg = self.config
-            state = self._scope.user_state(user_id)
-            if float(state.get("ccb_stage", 0.0) or 0.0) <= 0 or _ccb.consent_state(state) != _ccb.CONSENT_ACTIVE:
-                return
-            if _ccb.detect_discomfort(text):
-                _ccb.mark_feedback_discomfort(state, now)
-                self._scope.mark_dirty()
-            debug = bool(getattr(cfg, "ccb_scene_log_debug", False))
-            pose, pose_word = _ccb.detect_pose_detail(text)
-            site, site_word = _ccb.detect_site_detail(text)
-            if debug and self._log:
-                self._log.info(
-                    f"{LOG_PREFIX} 场景判定[{source}] 用户={user_id} "
-                    f"姿势={_ccb.POSE_NAMES[pose] if pose is not None else '未判出'}"
-                    f"(词={pose_word or '-'}) "
-                    f"位置={_ccb.SITE_NAMES[site] if site is not None else '未判出'}"
-                    f"(词={site_word or '-'}) 原文={str(text)[:40]!r}"
-                )
-            changed = False
-            if pose is not None:
-                try:
-                    current_pose = int(float(state.get("ccb_pose", float(_ccb.POSE_UNKNOWN)) or 0))
-                except (TypeError, ValueError):
-                    current_pose = _ccb.POSE_UNKNOWN
-                if pose != current_pose:
-                    state["ccb_pose"] = float(pose)
-                    _ccb.log_append(state, "pose", pose, now)
-                    changed = True
-            if site is not None:
-                try:
-                    current_site = int(float(state.get("ccb_site", float(_ccb.POSE_UNKNOWN)) or 0))
-                except (TypeError, ValueError):
-                    current_site = _ccb.POSE_UNKNOWN
-                if site != current_site:
-                    state["ccb_site"] = float(site)
-                    _ccb.log_append(state, "site", site, now)
-                    changed = True
-            # v2.28.11：这一场谁在动。source 已经告诉我们是谁说的——
-            # 她说的正文里的动作是她在动，用户那句里的动作是他在动。
-            acts = int(_ccb.detect_action(text))
-            if acts > 0:
-                key = "ccb_her_acts" if source == "her" else "ccb_his_acts"
-                try:
-                    prev = int(float(state.get(key, 0.0) or 0.0))
-                except (TypeError, ValueError):
-                    prev = 0
-                state[key] = float(prev + acts)
-                state["ccb_last_actor"] = 1.0 if source == "her" else 2.0
-                changed = True
-            if changed:
-                self._scope.mark_dirty()
-        except Exception:
-            # 纯增强项：判定失败绝不影响聊天主流程。
-            pass
-
-    def _ccb_end_if_stale(self, user_id: str, now: float) -> None:
-        """场景的两个**强制收场**条件。
-
-        1. 闲置太久：6 小时没人说话，那一场早就过去了。不收的话 `ccb_stage`
-           会挂着过夜，第二天她还在"场景里"。
-        2. 精力见底：低于 `CCB_ENERGY_MIN` 就强制结束。注意这与 v2.27.17 的
-           「暂时条件不清场景」不同——那条讲的是**冷却/封顶/群聊**（还在场景里，
-           只是这一轮进不去）；精力见底是**撑不下去了**，场景真的结束。
-        """
-        try:
-            state = self._scope.user_state(user_id)
-            consent = _ccb.consent_state(state)
-            if consent in (_ccb.CONSENT_PROPOSED, _ccb.CONSENT_CONTINUE_PENDING):
-                timeout = _ccb.CCB_CONTINUE_TIMEOUT_SECONDS if consent == _ccb.CONSENT_CONTINUE_PENDING else _ccb.CCB_CONSENT_TIMEOUT_SECONDS
-                if not _ccb._recent_stamp(state.get("ccb_consent_at"), now, timeout):
-                    _ccb.clear_consent(state)
-                    self._scope.mark_dirty()
-                return
-            if float(state.get("ccb_stage", 0.0) or 0.0) <= 0:
-                return
-            idle = _ccb.scene_gap_expired(
-                last_at=float(state.get("ccb_activity_at", 0.0) or 0.0) or float(state.get("ccb_last_at", 0.0) or 0.0), now=now
-            )
-            drained = False
-            try:
-                drained = float(self.energy.energy) < _ccb.CCB_ENERGY_MIN
-            except (TypeError, ValueError, AttributeError):
-                drained = False
-            if idle or drained:
-                _ccb.reset_scene(state)
-                _ccb.clear_consent(state)
-                state["ccb_aftercare_until"] = max(float(state.get("ccb_aftercare_until", 0.0) or 0.0), float(now) + _ccb.CCB_CONTINUE_TIMEOUT_SECONDS)
-                self._scope.mark_dirty()
-        except Exception:
-            pass
 
     def _apply_ignored_affection(self) -> None:
         """把「她主动找了 TA、TA 没回」按人记进好感账本。
@@ -3691,14 +2782,14 @@ class HumanoidCoreInstance:
         排版按「先看什么」来：一眼能看到时间/身体，下面再是关系与环境。不用 emoji
         ——emoji 堆多了反而看不清哪行是哪行，列对齐就够了。
 
-        `is_group` 只影响「亲密」段：ccb 在群里是硬闸（`evaluate` 直接 None），
-        群里当然也不该有「她这会儿在不在亲密场景里」这一屏——那正是用户要的
+        `is_group` 只影响私密段，群聊里不展示，
+        群里当然也不该展示私密状态这一屏——那正是用户要的
         「群里一句话都不许露」。
         """
         s = self.snapshot(user_id)
         now = self.clock.now()
 
-        # 排版与 `/亲密状态` 共用（`_status_row`）：两处各写一份迟早对不齐。
+        # 排版统一用 `_status_row`：两处各写一份迟早对不齐。
         row = _status_row
 
         out: list[str] = [f"Humanoid Core · {self.role_id}"]
@@ -3766,18 +2857,6 @@ class HumanoidCoreInstance:
                     for k in ("care", "focus", "spare")
                 ).replace("care", "在意").replace("focus", "上心").replace("spare", "余量")))
 
-        # 亲密：只在 ccb 开着、私聊、有 user_id 时算一次。算在这里而不是等
-        # 「有没有情绪档案」——用户的原话是「看不到亲近欲状态，完全不知道 bot
-        # 有没有进入状态」，所以只要开关开着就该有一屏，档案没建也一样。
-        intimate: list[str] = []
-        if user_id and not is_group:
-            try:
-                intimate = self.intimacy_rows(user_id)
-            except Exception as exc:
-                intimate = []
-                if self._log:
-                    self._log.debug(f"{LOG_PREFIX} 状态页亲密段失败: {exc}")
-
         if user_id and "mood" in s:
             out.append("")
             out.append(f"关系 · {user_id}")
@@ -3790,16 +2869,7 @@ class HumanoidCoreInstance:
             # 只读：`user_state()` 读就建条目，状态页是读路径（审核 F3）。
             mood_raw = self.scope.peek_user(user_id, "mood", None) or {}
             if mood_raw:
-                # ccb 开着时亲近欲由下面「亲密」段给（带基线/涨幅/门槛）。同一屏出现
-                # 两个「亲近欲」而数字口径不同时，用户只会当成又一个 bug。
-                # 名单外的人拿不到「亲密」段，这里也**不能**退回去给裸数字——
-                # 那正是这份名单要挡住的东西（朋友关系里最不好解释的一项）。
-                hidden_by_whitelist = (
-                    bool(getattr(self.config, "ccb", False))
-                    and not _ccb.allowed_for(self.config, user_id)
-                )
-                if not intimate and not hidden_by_whitelist:
-                    out.append(row("亲近欲", f"{float(mood_raw.get('libido', 0)):.0f}/50"))
+                out.append(row("亲近", f"{float(mood_raw.get('libido', 0)):.0f}/50"))
                 out.append(row("攻击性", f"{float(mood_raw.get('aggression', 0)):.0f}/50"))
             try:
                 # first_met 内部走 profile()（会建档），这里先确认条目存在。
@@ -3822,14 +2892,6 @@ class HumanoidCoreInstance:
             if recent:
                 out.append(row("情绪事件", f"最近 {len(recent)} 条",
                                 str(recent[-1].get("event", ""))))
-
-        # 亲密：只要 ccb 开着、是私聊、有 user_id 就露一段——不再等「有没有情绪档案」。
-        # 用户的原话是「看不到亲近欲状态，完全不知道 bot 有没有进入状态」：这一段就是
-        # 把状态机内部那套数字摊开给他看，包含「被哪道闸挡着」。
-        if intimate:
-            out.append("")
-            out.append("亲密")
-            out.extend(intimate)
 
         out.append("")
         out.append("环境")
@@ -4044,15 +3106,6 @@ class HumanoidCoreInstance:
                 #   3) mood_enabled 关掉时 decay_all 直接返回 0，不会白遍历。
                 # 失败只记日志：清理和衰减都不该让维护循环死掉（它一死，过期数据也
                 # 不再清理，state.json 会一路涨）。
-                # 亲密记忆补写（v4.3.0）：收场之后往往正是没人再说话的时候，请求钩子
-                # 不会跑；队列已落盘，这里每小时推一次，失败留队下一轮再试。
-                if self._intimacy_flusher is not None and self._intimacy_memory_queue:
-                    try:
-                        await self._intimacy_flusher(self)
-                    except Exception as exc:
-                        self._log.debug(
-                            f"{LOG_PREFIX} 亲密记忆补写失败，留队下一轮: {exc}"
-                        )
                 try:
                     decayed = self.mood.decay_all()
                 except Exception as exc:
@@ -4215,3 +3268,14 @@ class HumanoidCoreInstance:
                 await asyncio.wait_for(self._stop_event.wait(), timeout=30)
             except asyncio.TimeoutError:
                 pass
+
+
+# Stage 5：注入编排转发到 injection_orchestrator。
+from . import injection_orchestrator as _injection_orchestrator
+
+HumanoidCoreInstance.build_injection = _injection_orchestrator.build_injection
+
+
+def debug_last_injection(core: HumanoidCoreInstance, user_id: str, turn_id: str = "") -> str:
+    """/拟人 诊断 使用的只读注入摘要。"""
+    return _injection_orchestrator.debug_last_injection(core, user_id, turn_id)

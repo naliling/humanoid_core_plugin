@@ -257,15 +257,6 @@ class ConfigLayerGuardsTest(unittest.TestCase):
             4,
         )
 
-    def test_ccb_goes_through_the_shared_bool_parser(self):
-        """`bool(src.get("ccb", False))` 让任何非空字符串都为真：手改 JSON 会**意外打开**。"""
-        for raw, expected in (
-            ("false", False), ("0", False), ("否", False), ("关", False), ("no", False),
-            ("true", True), ("1", True), ("是", True), (True, True), (False, False),
-        ):
-            with self.subTest(raw=raw):
-                self.assertEqual(HumanoidConfig.from_raw({"ccb": raw}).ccb, expected)
-
     def test_equal_night_hours_warn_that_the_window_is_gone(self):
         """起止相同 = 没有夜里（不是「全天算夜里」）：行为不变，但必须留一条日志。"""
         with self.assertLogs("humanoid.config", level="WARNING") as caught:
@@ -956,39 +947,3 @@ class WordingGuardsTest(unittest.TestCase):
         self.assertNotEqual(band_index(72.0, ladder), band_index(88.0, ladder))
 
 
-class CcbGenderDayAndBandsTest(unittest.TestCase):
-    def test_other_is_not_a_male_signal(self):
-        from humanoid import ccb
-
-        self.assertTrue(ccb.looks_female("其他人都很温柔"), "「其他」里的他不是性别信号")
-        self.assertTrue(ccb.looks_female("你是小满，24岁。她说话很短。"))
-        self.assertFalse(ccb.looks_female("你是阿明。他说话很直接。"))
-        self.assertTrue(ccb.looks_female(""))
-
-    def test_gender_marker_past_the_old_400_char_cut_still_counts(self):
-        from humanoid import ccb
-
-        persona = "他" + "水" * 500 + "她是一个女孩，说话很轻"
-        self.assertTrue(ccb.looks_female(persona), "女性身份写在第 500 字也要算")
-
-    def test_day_index_turns_over_at_local_midnight(self):
-        import time as _time
-        from datetime import time as dtime
-
-        from humanoid import ccb
-
-        midnight = datetime.combine(datetime.fromtimestamp(_time.time()).date(), dtime.min)
-        stamp = midnight.timestamp()
-        self.assertEqual(ccb._day_index(stamp), ccb._day_index(stamp + 3600.0))
-        self.assertEqual(
-            ccb._day_index(stamp) - ccb._day_index(stamp - 1.0), 1, "跨过本地零点就该正好 +1"
-        )
-
-    def test_band_scores_are_derived_and_monotonic(self):
-        from humanoid import ccb
-
-        band_list = ccb.bands(ccb.CCB_LIBIDO_MIN)
-        scores = [score for _floor, score, _words in band_list]
-        self.assertEqual(scores, sorted(scores), "强度必须随档位单调")
-        self.assertEqual(scores[-1], 1.0, "顶档拿满分")
-        self.assertEqual(len(band_list), len(ccb._BAND_WORD_TEXTS))

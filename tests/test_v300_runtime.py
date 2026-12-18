@@ -641,23 +641,6 @@ class FacadeRelationshipTest(unittest.TestCase):
         self.assertEqual(rel["peer_said_at"], 111.0)
         self.assertEqual(rel["her_said_at"], 222.0)
 
-    def test_facade_read_does_not_create_a_mood_profile(self):
-        """P2-21：门面自称只读，读一眼不能给陌生人建档案并 mark_dirty。"""
-        uid = "424242"
-        self.assertIsNone(self.core.scope.peek_user(uid, "mood"))
-        # intimacy() 对没有记录的人返回「确实还没有」的确定答案（只读快照），
-        # 关键是它不能顺手建 mood 档案。
-        self.assertIsInstance(self.facade.intimacy("bot1", uid), dict)
-        self.facade.brief("bot1", uid, task="proactive")
-        self.facade.brief("bot1", uid, task="status")
-        self.facade.state_fingerprint("bot1")
-        self.assertIsNone(
-            self.core.scope.peek_user(uid, "mood"),
-            "门面读路径给陌生人建了 mood 档案（P2-21 回归）",
-        )
-        self.assertIsNone(self.core.scope.peek_user(uid, "last_interaction"))
-
-
 class LastInteractionSplitTest(unittest.IsolatedAsyncioTestCase):
     """v3.0.0（联动 P2-3）：last_interaction = TA 上次说话；她说话记 her_said_at。"""
 
@@ -775,22 +758,6 @@ class ContractPathsTest(unittest.TestCase):
 
     def tearDown(self):
         self.harness.store.flush_sync()
-
-    def test_paths_cover_the_user_keys_social_reads(self):
-        contract = build_contract(self.core)
-        paths = contract.get("paths") or {}
-        for key in (
-            "user_affection", "user_base_affection", "user_nickname", "user_display_name",
-            "user_name", "user_nickname_src", "user_mood_tag", "user_mood",
-            "user_mood_libido", "user_mood_base_libido", "user_mood_turn_count",
-            "user_attention", "user_last_message", "user_first_met",
-            "user_last_interaction", "user_said",
-            "user_peer_said_at", "user_her_said_at",
-            "user_ccb_done_count", "user_ccb_last_at", "user_ccb_satisfy",
-            "user_ccb_stage", "user_ccb_turns", "user_ccb_aftercare_until",
-        ):
-            self.assertIn(key, paths, f"契约 paths 缺 social 实际读取的 {key}")
-        self.assertGreaterEqual(len(paths), 18)
 
     def test_contract_capabilities_all_have_a_block(self):
         contract = build_contract(self.core)

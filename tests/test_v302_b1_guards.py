@@ -28,36 +28,6 @@ class NumericRangeTest(unittest.TestCase):
         self.assertEqual(cfg.max_energy, 1.0)
         self.assertIn("超出", "\n".join(caught.output))
 
-    def test_ccb_thresholds_are_clamped(self) -> None:
-        cases = {
-            "ccb_libido_min": (999, 50.0),
-            "ccb_libido_rise": (-5, 0.0),
-            "ccb_affection_min": (101, 100.0),
-            "ccb_affection_rise": (999, 50.0),
-            "ccb_affection_deep": (-1, 0.0),
-        }
-        for key, (raw, want) in cases.items():
-            with self.subTest(key=key):
-                with self.assertLogs("humanoid.config", level="WARNING"):
-                    cfg = HumanoidConfig.from_raw({key: raw})
-                self.assertEqual(getattr(cfg, key), want)
-
-    def test_numeric_settings_declare_their_panel_range(self) -> None:
-        schema = _schema()
-        for key in (
-            "max_energy",
-            "energy_decay_rate",
-            "ccb_libido_min",
-            "ccb_libido_rise",
-            "ccb_affection_min",
-            "ccb_affection_rise",
-            "ccb_affection_deep",
-        ):
-            with self.subTest(key=key):
-                self.assertIn("minimum", schema[key])
-                self.assertIn("maximum", schema[key])
-
-
 class TruncationTest(unittest.TestCase):
     """F6：自由文本超长会被截断，不能静默。"""
 
@@ -77,16 +47,6 @@ class TruncationTest(unittest.TestCase):
 
 class SchemaContractTest(unittest.TestCase):
     """F3/F4/F7/F8/F9/F12：面板承诺与代码行为对齐。"""
-
-    def test_default_length_can_go_over_the_cap(self) -> None:
-        schema = _schema()
-        self.assertGreater(
-            schema["ccb_partner_length_cm"]["default"],
-            schema["ccb_body_depth_cap_cm"]["default"],
-            "出厂默认必须能触发「过深」，否则那一档永不出现",
-        )
-        cfg = HumanoidConfig.from_raw({})
-        self.assertGreater(cfg.ccb_partner_length_cm, cfg.ccb_body_depth_cap_cm)
 
     def test_contract_enabled_is_not_hidden_by_the_body_switch(self) -> None:
         self.assertNotIn("condition", _schema()["contract_enabled"])

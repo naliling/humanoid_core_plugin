@@ -18,7 +18,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
-from humanoid import ccb
+from humanoid import body_sense
 from humanoid import emotion as emotion_module
 from humanoid.config import HumanoidConfig
 from humanoid.core_instance import HumanoidCoreInstance
@@ -128,78 +128,3 @@ class CoolingTemplate(unittest.TestCase):
         self.assertEqual(text, core.mood.cooling_line(record, inner=True))
 
 
-class AftercareIsNotSceneDetail(unittest.TestCase):
-    """#82：`ccb_scene_detail` 只管场景状态段，不该关掉余韵这一条候选。"""
-
-    def test_aftercare_survives_scene_detail_off(self):
-        core = _core(ccb_scene_detail=False)
-        layer = EmotionLayer(core)
-        state = core._scope.user_state("u1")
-        state["ccb_aftercare_until"] = float(core.now_epoch()) + 600.0
-        score, text = layer._aftercare_line("u1")
-        self.assertIn(text, ("刚结束，还软着", "还没缓过来"), "关掉细节后余韵句不该消失")
-        self.assertGreater(score, 0.5)
-
-    def test_scene_detail_off_still_suppresses_the_scene_segment(self):
-        """反向控制：细节开关关着时，场景状态段本身仍然不出。"""
-        core = _core(ccb_scene_detail=False)
-        layer = EmotionLayer(core)
-        state = core._scope.user_state("u1")
-        state["ccb_aftercare_until"] = float(core.now_epoch()) + 600.0
-        self.assertEqual(layer._scene_text("原来那句", state, core.now_epoch(), "u1",
-                                           core.config), "原来那句")
-
-
-class PhaseLabelsStayInThePanel(unittest.TestCase):
-    """#62：档位名是面板给运营看的内部刻度，注入只给同一相位的感受词。
-
-    两边**同源**：感受表按 `ccb.phase_of()` 的返回值索引，长度与
-    `ccb.PHASE_NAMES` 对齐，边界值仍由 ccb 的阈值常量决定——这里不复制任何数字。
-    """
-
-    def test_feeling_table_is_indexed_by_phase_names(self):
-        self.assertEqual(len(emotion_module._SCENE_FEELINGS), len(ccb.PHASE_NAMES))
-        self.assertEqual(emotion_module._SCENE_FEELINGS[0], "", "相位 0 不在场景里，不出话")
-        for word in emotion_module._SCENE_FEELINGS[1:]:
-            self.assertTrue(word, "每一档都要有词，空串等于静默丢信息")
-            for label in ccb.PHASE_NAMES:
-                if label:
-                    self.assertNotIn(
-                        label, word,
-                        f"感受词「{word}」里含档位名「{label}」，守卫按子串查会漏",
-                    )
-
-    def test_injection_never_carries_a_phase_label(self):
-        core = _core()
-        layer = EmotionLayer(core)
-        state = core._scope.user_state("u1")
-        state["ccb_stage"] = 2.0
-        state["ccb_pose"] = 0.0
-        state["ccb_site"] = 1.0
-        seen = set()
-        for satisfy in range(0, 121, 5):
-            state["ccb_satisfy"] = float(satisfy)
-            now = core.now_epoch()
-            phase = ccb.phase_of(
-                satisfy=float(satisfy), stage=2.0, aftercare_until=0.0, now=now,
-            )
-            text = layer._with_scene_note("原来那句", state, now, "u1")
-            seen.add(phase)
-            for label in ccb.PHASE_NAMES:
-                if label:
-                    self.assertNotIn(
-                        label, text,
-                        f"satisfy={satisfy} phase={phase} 把档位名递进了注入：{text!r}",
-                    )
-            if phase > 0:
-                self.assertIn(emotion_module._SCENE_FEELINGS[phase], text)
-        self.assertTrue({1, 2, 3, 4} <= seen, f"用例没覆盖到全部相位：{seen}")
-
-    def test_out_of_range_phase_says_nothing(self):
-        for bad in (0, -1, 99, "x", None):
-            with self.subTest(phase=bad):
-                self.assertEqual(emotion_module._scene_feeling(bad), "")
-
-
-if __name__ == "__main__":
-    unittest.main()

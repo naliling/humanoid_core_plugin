@@ -269,38 +269,5 @@ class RoleBasicsTest(unittest.TestCase):
 class CoreBasicsTest(unittest.TestCase):
     """core 上那份也得能读：面板/契约走的是 `core.basics_profile()`。"""
 
-    def test_it_parses_persona_once_and_computes_the_age(self):
-        import asyncio
-        import tempfile
-        from pathlib import Path
-
-        from humanoid.config import HumanoidConfig
-        from humanoid.core_instance import HumanoidCoreInstance
-        from humanoid.state import StateStore
-
-        from .fakes import FakeContext
-
-        conf = HumanoidConfig.from_raw({"timezone_city": "北京"})
-        store = StateStore(Path(tempfile.mkdtemp()) / "state.json", lambda: 1.0)
-        store.load("2026-08-22", 28)
-        core = HumanoidCoreInstance(
-            role_id="bot1",
-            state_store=store,
-            config_provider=lambda: conf,
-            logger=RecordingLogger(),
-            stop_event=asyncio.Event(),
-            resolver=FakeContext(),
-            gateway=None,
-        )
-        core._ccb_persona_prompt = lambda: "名字叫茉心，23 岁，生日 4 月 9 日。"
-        info = core.basics_profile()
-        self.assertEqual(info["name"], "茉心")
-        self.assertEqual(info["birthday"], "04-09")
-        self.assertEqual(info["age"], 23)
-        # 写进状态之后第二次读不再依赖人设正文。
-        core._ccb_persona_prompt = lambda: ""
-        self.assertEqual(core.basics_profile()["age"], 23)
-
-
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
