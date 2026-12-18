@@ -135,7 +135,7 @@ class IndependentDegradeTest(_Base):
 
 
 class SocialStateWordingTest(_Base):
-    """#166：同一个「自主拟人社交」对接状态，两块面板必须说同一句话。
+    """#166：同一个「主动社交」对接状态，两块面板必须说同一句话。
 
     改前 `body_lines()` 与 `status_lines()` 各写一份词表：一份漏了 `no_data_root`
     （落到「状态未知」），另一份五态齐全但措辞完全不同。同一次 `/体检` 里两处

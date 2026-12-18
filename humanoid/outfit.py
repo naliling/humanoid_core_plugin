@@ -188,7 +188,7 @@ _COLD_INDOOR_C = 5.0
 
 def _debug(message: str, logger: Any = None) -> None:
     try:
-        (logger or _LOG).debug(f"[humanoid_core] 穿搭: {message}")
+        (logger or _LOG).debug(f"[humanoid_life] 穿搭: {message}")
     except Exception:
         pass
 

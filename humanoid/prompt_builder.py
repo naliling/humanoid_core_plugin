@@ -295,7 +295,7 @@ def _meta(key: str, group: str = "", when: str = "") -> Dict[str, str]:
 def estimate_tokens(text: str) -> int:
     """估算 token 数：中日韩一字算一 token，其余按 3.5 字符一 token。
 
-    与自主拟人社交侧同口径；没装分词器时宁可高估也不能低估预算。
+    与主动社交侧同口径；没装分词器时宁可高估也不能低估预算。
     """
     if not text:
         return 0

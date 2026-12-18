@@ -75,7 +75,7 @@ class BehaviorService:
         if log is None:
             return
         try:
-            log.warning(f"[humanoid_core] {message}")
+            log.warning(f"[humanoid_life] {message}")
         except Exception:
             pass
 

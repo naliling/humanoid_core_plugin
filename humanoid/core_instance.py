@@ -40,7 +40,7 @@ from .services.soma import SomaService
 from .services import relationships
 from .slots import slot_sleeps
 
-LOG_PREFIX = "[humanoid_core]"
+LOG_PREFIX = "[humanoid_life]"
 
 # 状态页的标签列宽（`/你的状态` 与 `/亲密状态` 共用一套排版：列对齐比 emoji 好读）。
 STATUS_LABEL_WIDTH = 12
@@ -55,7 +55,7 @@ def _status_row(label: str, value: str, note: str = "") -> str:
     base = f"  {label.ljust(STATUS_LABEL_WIDTH)}{value}"
     return f"{base}  {note}" if note else base
 
-# 「自主拟人社交」对接状态的**唯一**词表。`link.SocialSignals.status()` 只会给出这五种，
+# 「主动社交」对接状态的**唯一**词表。`link.SocialSignals.status()` 只会给出这五种，
 # 而原来 `body_lines()` 与 `status_lines()` 各写一份：一份漏了 no_data_root（落到「状态未知」），
 # 另一份措辞完全不同（「已装，正在联动」vs「已对接（信号在读）」）。同一个事实在两个面板上
 # 说两句话，用户没法判断哪个是真的。改词只改这一处。
@@ -3682,7 +3682,7 @@ class HumanoidCoreInstance:
         except Exception:
             state = {}
         # 对接成不成在这就能看出来：没装、没写过、过期、在用，说法不一样（词表只一份）。
-        lines.append("- 自主拟人社交：" + _social_state_line(state))
+        lines.append("- 主动社交：" + _social_state_line(state))
         return lines
 
     def status_lines(self, user_id: str, is_group: bool = False) -> list[str]:
@@ -3849,7 +3849,7 @@ class HumanoidCoreInstance:
         out.append("联动")
         contract = self._scope.get_self("contract")
         out.append(row("契约", "已生成" if contract else "未生成",
-                       "供自主拟人社交读取"))
+                       "供主动社交读取"))
         state = {}
         try:
             state = dict(self.signals.status() or {})

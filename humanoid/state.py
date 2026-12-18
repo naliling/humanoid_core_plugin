@@ -717,7 +717,7 @@ class StateStore:
             logger = getattr(self, "_log", None)
             if logger is not None:
                 try:
-                    logger.warning(f"[humanoid_core] 卸载时落盘失败（不影响使用）: {exc}")
+                    logger.warning(f"[humanoid_life] 卸载时落盘失败（不影响使用）: {exc}")
                 except Exception:
                     pass
 
@@ -962,15 +962,15 @@ class StateStore:
 
     def _info(self, message: str) -> None:
         if self._log is not None:
-            self._log.info(f"[humanoid_core] {message}")
+            self._log.info(f"[humanoid_life] {message}")
 
     def _warn(self, message: str) -> None:
         if self._log is not None:
-            self._log.warning(f"[humanoid_core] {message}")
+            self._log.warning(f"[humanoid_life] {message}")
 
     def _error(self, message: str) -> None:
         if self._log is not None:
-            self._log.error(f"[humanoid_core] {message}")
+            self._log.error(f"[humanoid_life] {message}")
 
 
 def _serialize(state: dict[str, Any]) -> str | None:

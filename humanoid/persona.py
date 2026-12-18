@@ -289,7 +289,7 @@ class PersonaSource:
             persona = await resolve_persona(self._context, text)
         except Exception as exc:
             if self._log is not None:
-                self._log.warning(f"[humanoid_core] 人格设定读取失败，按无设 persona 排: {exc}")
+                self._log.warning(f"[humanoid_life] 人格设定读取失败，按无设 persona 排: {exc}")
             return EMPTY
         if persona != EMPTY:
             self._umo_cache[text] = _Entry(persona=persona, at=self._time(), umo=text)
@@ -324,7 +324,7 @@ class PersonaSource:
             persona = await self.persona_for_umo(umo)
         except Exception as exc:  # 解析失败不影响生成日程，按「没有人设」排
             if self._log is not None:
-                self._log.warning(f"[humanoid_core] 人格设定读取失败，日程按无设 persona 排: {exc}")
+                self._log.warning(f"[humanoid_life] 人格设定读取失败，日程按无设 persona 排: {exc}")
             # **失败不写缓存**：一次瞬时故障不该变成接下来 10 分钟的「没有人设」。
             return EMPTY
         if persona == EMPTY:

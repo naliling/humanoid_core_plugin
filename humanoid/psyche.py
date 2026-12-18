@@ -889,7 +889,7 @@ class PsycheWriter:
         return wrote
 
 
-LOG_PREFIX_PSYCHE = "[humanoid_core/psyche] "
+LOG_PREFIX_PSYCHE = "[humanoid_life/psyche] "
 
 
 def _parse_psyche_json(text: str) -> Optional[Dict[str, Any]]:

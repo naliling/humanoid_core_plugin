@@ -160,7 +160,7 @@ LINK_STATE_TEXT: Dict[str, str] = {
     "fresh": "读到了：对方在写信号，这边正在用",
     "stale": "文件在但过期了：对方停了、被禁用或卡住",
     "never_written": "对方装了，但还没写过信号文件",
-    "not_installed": "没装自主拟人社交（不影响本插件独立运行）",
+    "not_installed": "没装主动社交（不影响本插件独立运行）",
     "unreadable": "文件在但读不出来：JSON 坏了、编码不对或没权限",
     "no_data_root": "拿不到数据目录",
 }
@@ -412,7 +412,7 @@ class PanelApi:
         except Exception:  # noqa: BLE001 - 老框架没有这个模块也不该拖垮面板
             pass
         name = str(getattr(self._plugin, "name", "") or "").strip()
-        return name or "astrbot_plugin_humanoid_core"
+        return name or "astrbot_plugin_humanoid_life"
 
     def routes(self) -> List[Tuple[str, str, List[str]]]:
         """(handler 名, 子路径, 方法) —— 注册与自检共用同一张表。"""
@@ -1354,7 +1354,7 @@ class PanelApi:
         * inject —— 门面 brief() 的真实返回，按块摊开
         * flow —— 日程决策、事件流水、LLM 用量、面板审计
         * config_check —— schema 与代码字段的差集、配置里的未知键
-        * link —— 与「自主拟人社交」的对接：信号文件状态、契约能否生成、对方版本
+        * link —— 与「主动社交」的对接：信号文件状态、契约能否生成、对方版本
 
         每块自己兜底：某一块读不到只让那一块报错，整页不塌。
         """
@@ -1688,7 +1688,7 @@ class PanelApi:
         """
         plugins_dir = self._plugin_dir.parent
         out: Dict[str, Any] = {"plugins_dir": str(plugins_dir), "installed": False}
-        target = plugins_dir / "astrbot_plugin_autonomous_social"
+        target = plugins_dir / "astrbot_plugin_proactive_social"
         out["dir"] = str(target)
         out["installed"] = target.is_dir()
         if not out["installed"]:

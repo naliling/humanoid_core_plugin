@@ -40,7 +40,7 @@ MEMORY_PLUGIN_NAMES = {
 }
 
 #: 写回时声明自己是谁——记忆库里要能分清哪条是社交层写的、哪条是核心层写的。
-SOURCE_PLUGIN = "astrbot_plugin_humanoid_core"
+SOURCE_PLUGIN = "astrbot_plugin_humanoid_life"
 
 #: 读回来的文本上限。核心的事实块预算比主动消息紧得多（medium 档整块才 2000 字符），
 #: 记忆是「补充」，不能把身体与生活那几句挤掉。
@@ -134,7 +134,7 @@ def _note_failure(reason: str, detail: str) -> None:
     if not _THROTTLE.allow(reason):
         return
     message = (
-        f"[humanoid_core] memory_companion 桥接不可用（{reason}）：{detail}"
+        f"[humanoid_life] memory_companion 桥接不可用（{reason}）：{detail}"
         + _THROTTLE.summary(reason)
     )
     try:

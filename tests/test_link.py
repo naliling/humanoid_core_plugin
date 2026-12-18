@@ -282,7 +282,7 @@ class SignalsStatusTest(unittest.TestCase):
         self.assertEqual(status["state"], "not_installed")
         self.assertTrue(status["path"].endswith(SIGNALS_FILE_NAME), status["path"])
         text = harness.engine.diagnostics_text(core)
-        self.assertIn("没装「自主拟人社交」", text)
+        self.assertIn("没装「主动社交」", text)
         self.assertIn("这不是故障", text)
 
     def test_never_written_when_the_dir_exists(self):
@@ -290,7 +290,7 @@ class SignalsStatusTest(unittest.TestCase):
         social_data_dir(harness.root).mkdir(parents=True, exist_ok=True)
         status = core.signals.status()
         self.assertEqual(status["state"], "never_written")
-        self.assertIn("装了自主拟人社交", harness.engine.diagnostics_text(core))
+        self.assertIn("装了主动社交", harness.engine.diagnostics_text(core))
 
     def test_stale_is_reported_as_stale(self):
         harness, core = self.build()
@@ -324,7 +324,7 @@ class SignalsStatusTest(unittest.TestCase):
         """`/你的状态` 里也得一眼看出对接成没成，不能只有诊断有。"""
         harness, core = self.build()
         lines = "\n".join(core.body_lines())
-        self.assertIn("自主拟人社交", lines)
+        self.assertIn("主动社交", lines)
         self.assertIn("未安装", lines)
 
 

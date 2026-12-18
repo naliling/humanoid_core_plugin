@@ -376,7 +376,7 @@ class ProviderResolver:
 
     def _debug(self, message: str) -> None:
         if self._log is not None:
-            self._log.debug(f"[humanoid_core] {message}")
+            self._log.debug(f"[humanoid_life] {message}")
 
 
 GLOBAL_LABEL = "全局默认"
@@ -847,7 +847,7 @@ class CallGate:
             # 否则诊断页显示「120~60 随机」而实际每次都是 120，永远查不出来。
             if self._log is not None:
                 self._log.warning(
-                    "[humanoid_core] 间隔区间倒置（下限 %.0f > 上限 %.0f），本次按固定 %.0f 分钟",
+                    "[humanoid_life] 间隔区间倒置（下限 %.0f > 上限 %.0f），本次按固定 %.0f 分钟",
                     lo, hi, lo,
                 )
             return lo * 60.0
@@ -998,7 +998,7 @@ class CallGate:
             return
         self._warned[key] = now
         who = f"（{role_label}）" if role_label else ""
-        self._log.info(f"[humanoid_core] {purpose}{who} {verdict.describe()}，本次跳过")
+        self._log.info(f"[humanoid_life] {purpose}{who} {verdict.describe()}，本次跳过")
 
     def snapshot(self, role_id: str = "") -> dict[str, Any]:
         """给 /拟人 诊断 用：让用户看得见钱花在哪儿、被什么挡住了。
@@ -1189,7 +1189,7 @@ class LLMGateway:
             total_cap = 150.0
         deadline = self._monotonic() + total_cap
         if self._log and cfg.debug_mode:
-            self._log.info(f"[humanoid_core] LLM 请求 (purpose={purpose}) 提示词前200字: {prompt[:200]}...")
+            self._log.info(f"[humanoid_life] LLM 请求 (purpose={purpose}) 提示词前200字: {prompt[:200]}...")
 
         counted = False
         for label, configured_id in candidates:
@@ -1246,7 +1246,7 @@ class LLMGateway:
 
             actual_id = self._resolver.id_of(provider) or configured_id
             if self._log and cfg.debug_mode:
-                self._log.info(f"[humanoid_core] 调用 {label}({actual_id})")
+                self._log.info(f"[humanoid_life] 调用 {label}({actual_id})")
             outcome, detail, elapsed, text, permanent = await self._call_with_retries(
                 provider=provider,
                 prompt=prompt,
@@ -1274,7 +1274,7 @@ class LLMGateway:
                 self._last_results[purpose] = result
                 self._info(f"{purpose} 使用 {label}({actual_id}) 成功，用时 {elapsed:.1f}s")
                 if self._log and cfg.debug_mode:
-                    self._log.info(f"[humanoid_core] {purpose} 响应内容前200字: {text[:200]}...")
+                    self._log.info(f"[humanoid_life] {purpose} 响应内容前200字: {text[:200]}...")
                 return result
 
             if not is_global:
@@ -1363,7 +1363,7 @@ class LLMGateway:
         if now - self._sp_note_at.get(key, -1e18) < GATE_WARN_INTERVAL_SECONDS:
             return
         self._sp_note_at[key] = now
-        self._log.info(f"[humanoid_core] {note}（{label}）")
+        self._log.info(f"[humanoid_life] {note}（{label}）")
 
     async def _call_with_retries(
         self,
@@ -1475,8 +1475,8 @@ class LLMGateway:
 
     def _info(self, message: str) -> None:
         if self._log is not None:
-            self._log.info(f"[humanoid_core] {message}")
+            self._log.info(f"[humanoid_life] {message}")
 
     def _warn(self, message: str) -> None:
         if self._log is not None:
-            self._log.warning(f"[humanoid_core] {message}")
+            self._log.warning(f"[humanoid_life] {message}")

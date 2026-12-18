@@ -64,7 +64,7 @@ class SocialEnergyService:
 
     def _warn(self, message: str) -> None:
         if self._log is not None:
-            self._log.warning(f"[humanoid_core] {message}")
+            self._log.warning(f"[humanoid_life] {message}")
 
     @property
     def text(self) -> str:

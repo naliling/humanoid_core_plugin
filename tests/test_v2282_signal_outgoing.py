@@ -34,7 +34,7 @@ from humanoid.state import StateStore
 from .fakes import FakeContext, RecordingLogger
 
 
-SOCIAL_DIR = "plugin_data/astrbot_plugin_autonomous_social"
+SOCIAL_DIR = "plugin_data/astrbot_plugin_proactive_social"
 SIGNALS_NAME = "humanoid_signals.json"
 
 

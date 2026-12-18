@@ -796,7 +796,7 @@ class SomaService:
         cfg = self.config
         low, high = night_span_bounds(getattr(cfg, "sleep_need_hours", 8.0))
         logger.warning(
-            "[humanoid_core] 日程里最长的一段睡眠只有 %.1f 小时（按 %.1f 小时的睡眠需要，"
+            "[humanoid_life] 日程里最长的一段睡眠只有 %.1f 小时（按 %.1f 小时的睡眠需要，"
             "合理跨度是 %.1f~%.1f 小时），不把它当生物钟夜：否则白天小睡会把夜窗压成很短的一段，"
             "一天剩下的大部分时间都被算成「夜里醒着」，困意和睡眠债只增不减。"
             "改用配置里的夜间窗口 %02d:00-%02d:00。",
@@ -971,7 +971,7 @@ class SomaService:
         day = int(self._scope.get_self("current_cycle_day", 1) or 1)
         phase = cfg.cycle_phase_index(day)
         # 8 阶段里身体本身不舒服的几段（按 28 天标准轴）：
-        # 0 月经期最重、7 黄体晚期（PMS）次之、6 黄体中（乳房胀/犯困）轻一些、
+        # 0 月经期最重、7 黄体晚期（PMS）次之、6 黄体中（胸口胀/犯困）轻一些、
         # 4 排卵期可能有一侧小腹的隐痛；其余阶段基本没有。
         return {0: 60.0, 4: 12.0, 6: 22.0, 7: 38.0}.get(phase, 6.0)
 

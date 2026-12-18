@@ -778,7 +778,7 @@ class MoodService:
         if now - self._warned.get(reason, -1e18) < MOOD_WARN_INTERVAL_SECONDS:
             return
         self._warned[reason] = now
-        self._log.warning(f"[humanoid_core] {message}")
+        self._log.warning(f"[humanoid_life] {message}")
 
     def _get_user_lock(self, user_id: str) -> asyncio.Lock:
         # 先拿到局部变量再存回去：弱引用字典只存弱引用，赋值那一刻如果没人拿着它，
@@ -1902,7 +1902,7 @@ class MoodService:
                 should_call_llm = False
                 if cfg.debug_mode and self._log is not None:
                     self._log.info(
-                        f"[humanoid_core] {user_id}: 本地已判负（{base_delta.affection:+.2f}），"
+                        f"[humanoid_life] {user_id}: 本地已判负（{base_delta.affection:+.2f}），"
                         "跳过本轮模型情绪分析"
                     )
             # 计数先累加，真正调了模型才归零。跳过时**保留**：这一轮没分析，
@@ -1930,7 +1930,7 @@ class MoodService:
             self._scope.mark_dirty()
             if cfg.debug_mode and self._log is not None:
                 self._log.info(
-                    f"[humanoid_core] 情绪计数 {user_id}: {messages_since}/{interval}"
+                    f"[humanoid_life] 情绪计数 {user_id}: {messages_since}/{interval}"
                     f"{'，本轮调用模型' if should_call_llm else ''}"
                 )
 
@@ -1958,9 +1958,9 @@ class MoodService:
                 try:
                     where = f"session={umo or user_id} 条数={len(batch)} 指纹={_batch_fingerprint(batch)}"
                     if llm_delta is None:
-                        self._log.warning(f"[humanoid_core] 情绪分析未返回结果：{where}")
+                        self._log.warning(f"[humanoid_life] 情绪分析未返回结果：{where}")
                     else:
-                        self._log.info(f"[humanoid_core] 情绪分析批次：{where}")
+                        self._log.info(f"[humanoid_life] 情绪分析批次：{where}")
                 except Exception:
                     pass
             async with lock:
@@ -1972,7 +1972,7 @@ class MoodService:
                     self._settle_llm_batch(user_id, True, batch, umo=umo)
                     if cfg.debug_mode and self._log is not None:
                         self._log.info(
-                            f"[humanoid_core] {user_id}: 判定世代已变，"
+                            f"[humanoid_life] {user_id}: 判定世代已变，"
                             "丢弃在飞的情绪分析结果"
                         )
                 else:
@@ -3134,7 +3134,7 @@ class MoodService:
         prompt = "\n".join(parts)
         if cfg.debug_mode and self._log:
             self._log.info(
-                "[humanoid_core] 情绪分析请求: " + _redact_prompt_for_log(prompt)
+                "[humanoid_life] 情绪分析请求: " + _redact_prompt_for_log(prompt)
             )
 
         result = await self._gateway.generate(
@@ -3182,7 +3182,7 @@ class MoodService:
         # 塞进去会让所有构造 Delta 的地方都要多传一个参数。
         self._note_scene_score(user_id, data.get("scene"))
         if cfg.debug_mode and self._log:
-            self._log.info(f"[humanoid_core] 情绪分析结果: {delta}")
+            self._log.info(f"[humanoid_life] 情绪分析结果: {delta}")
         return delta
 
     def _note_scene_score(self, user_id: str, raw: Any) -> None:

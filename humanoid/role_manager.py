@@ -11,7 +11,7 @@ from .core_instance import HumanoidCoreInstance
 from .persona import persona_relation_identity
 from .state import StateStore
 
-LOG_PREFIX = "[humanoid_core]"
+LOG_PREFIX = "[humanoid_life]"
 
 #: 启动失败后隔多久再试一次。太短会在「日程服务还没就绪」时反复重建循环，
 #: 太长则一个偶发失败要等一整个间隔。

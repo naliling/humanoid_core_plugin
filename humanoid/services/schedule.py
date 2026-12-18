@@ -3870,13 +3870,13 @@ class ScheduleService:
 
             if self._log and cfg.debug_mode:
                 self._log.info(
-                    f"[humanoid_core] 日程继续：{active.get('event')} "
+                    f"[humanoid_life] 日程继续：{active.get('event')} "
                     f"{format_time(hi)} → {format_time(desired)}"
                 )
             return True
         except Exception as exc:
             if self._log:
-                self._log.warning(f"[humanoid_core] 日程继续失败: {exc}")
+                self._log.warning(f"[humanoid_life] 日程继续失败: {exc}")
             return False
 
     def interrupt_now(self) -> bool:
@@ -3900,7 +3900,7 @@ class ScheduleService:
             if asyncio.iscoroutine(coro):
                 coro.close()
             if self._log:
-                self._log.warning(f"[humanoid_core] 日程打断投递失败: {exc}")
+                self._log.warning(f"[humanoid_life] 日程打断投递失败: {exc}")
             return False
         if task is None:
             if asyncio.iscoroutine(coro):
@@ -4125,7 +4125,7 @@ class ScheduleService:
 
         self._scope.set_self(PURGE_KEY, PURGE_VERSION)
         if removed and self._log:
-            self._log.info(f"[humanoid_core] 旧日程清理（{self._scope.role_id}）：删掉 {removed} 条设备/含糊条目")
+            self._log.info(f"[humanoid_life] 旧日程清理（{self._scope.role_id}）：删掉 {removed} 条设备/含糊条目")
         return removed
 
     def _material_usage(
@@ -4297,13 +4297,13 @@ class ScheduleService:
 
             if self._log:
                 self._log.info(
-                    f"[humanoid_core] 日程空档自愈（{self._scope.role_id}）："
+                    f"[humanoid_life] 日程空档自愈（{self._scope.role_id}）："
                     f"{slot.get('start')}–{slot.get('end')} {slot.get('event')}"
                 )
             return True
         except Exception as exc:
             if self._log:
-                self._log.warning(f"[humanoid_core] 日程空档自愈失败: {exc}")
+                self._log.warning(f"[humanoid_life] 日程空档自愈失败: {exc}")
             return False
 
     def _busy(self) -> bool:
@@ -4318,7 +4318,7 @@ class ScheduleService:
             if self._task_since and now - self._task_since > GENERATION_STALL_SECONDS:
                 if self._log:
                     self._log.warning(
-                        f"[humanoid_core] 日程后台任务卡了 {now - self._task_since:.0f} 秒，"
+                        f"[humanoid_life] 日程后台任务卡了 {now - self._task_since:.0f} 秒，"
                         f"取消重来（{self._scope.role_id}）"
                     )
                 try:
@@ -4336,7 +4336,7 @@ class ScheduleService:
             ):
                 if self._log:
                     self._log.warning(
-                        f"[humanoid_core] 日程生成卡了 {now - self._generating_since:.0f} 秒，"
+                        f"[humanoid_life] 日程生成卡了 {now - self._generating_since:.0f} 秒，"
                         f"复位单飞闸（{self._scope.role_id}）"
                     )
                 self._bump_quality("stall")
@@ -4364,7 +4364,7 @@ class ScheduleService:
             if asyncio.iscoroutine(coro):
                 coro.close()
             if self._log:
-                self._log.warning(f"[humanoid_core] 日程刷新投递失败: {exc}")
+                self._log.warning(f"[humanoid_life] 日程刷新投递失败: {exc}")
             return False
         if task is None:
             if asyncio.iscoroutine(coro):
@@ -4471,7 +4471,7 @@ class ScheduleService:
                         self._bump_quality("template_fallback")
                         if self._log:
                             self._log.warning(
-                                f"[humanoid_core] 日程 LLM 生成失败，回落到只含睡眠的模板，"
+                                f"[humanoid_life] 日程 LLM 生成失败，回落到只含睡眠的模板，"
                                 f"今日日程不可信（{self._scope.role_id}）：{self.last_error}"
                             )
                     slot = dynamic_segment(
@@ -4557,7 +4557,7 @@ class ScheduleService:
             if asyncio.iscoroutine(coro):
                 coro.close()
             if self._log:
-                self._log.warning(f"[humanoid_core] 角色专属素材投递失败: {exc}")
+                self._log.warning(f"[humanoid_life] 角色专属素材投递失败: {exc}")
             return False
         if task is None:
             if asyncio.iscoroutine(coro):
@@ -4619,13 +4619,13 @@ class ScheduleService:
         if len(items) < ROLE_MATERIALS_MIN:
             if self._log:
                 self._log.info(
-                    f"[humanoid_core] 角色专属素材只生成出 {len(items)} 条"
+                    f"[humanoid_life] 角色专属素材只生成出 {len(items)} 条"
                     f"（少于 {ROLE_MATERIALS_MIN} 条），这次仍用原来的素材"
                 )
             return cached
         _role_store(self._scope, fingerprint, items)
         if self._log:
-            self._log.info(f"[humanoid_core] 角色专属素材已生成 {len(items)} 条")
+            self._log.info(f"[humanoid_life] 角色专属素材已生成 {len(items)} 条")
         return items
 
     async def _generate_segment(
@@ -4760,7 +4760,7 @@ class ScheduleService:
         )
         if self._log and cfg.debug_mode:
             self._log.info(
-                f"[humanoid_core] 下一段提示词（人设："
+                f"[humanoid_life] 下一段提示词（人设："
                 f"{persona.label if persona else '未读'}）:\n{prompt}"
             )
 
@@ -4807,7 +4807,7 @@ class ScheduleService:
                     self._event_phrase = event_phrase
                     self._event_at = event_ts
                 if self._log and cfg.debug_mode:
-                    self._log.info(f"[humanoid_core] 日程被节流跳过: {result.detail}")
+                    self._log.info(f"[humanoid_life] 日程被节流跳过: {result.detail}")
                 return None
             if getattr(result, "retry_soon", False):
                 # v3.1.13：此刻还没有可用的对话模型（典型是 AstrBot 刚启动、provider 还没
@@ -4817,14 +4817,14 @@ class ScheduleService:
                 self._last_outcome = outcome
                 if self._log and cfg.debug_mode:
                     self._log.info(
-                        f"[humanoid_core] 日程暂缓（{self._scope.role_id}）：{result.detail}"
+                        f"[humanoid_life] 日程暂缓（{self._scope.role_id}）：{result.detail}"
                     )
                 return None
             self.last_error = result.summary()
             self._fail_backoff(cfg)
             if self._log:
                 self._log.warning(
-                    f"[humanoid_core] 日程生成失败（{self._scope.role_id}）：{self.last_error}"
+                    f"[humanoid_life] 日程生成失败（{self._scope.role_id}）：{self.last_error}"
                 )
             return None
 
@@ -4840,7 +4840,7 @@ class ScheduleService:
                 self._last_outcome = "force_switch_failed"
                 self._fail_backoff(cfg)
                 if self._log and cfg.debug_mode:
-                    self._log.info(f"[humanoid_core] 日程打断失败: {self.last_error}")
+                    self._log.info(f"[humanoid_life] 日程打断失败: {self.last_error}")
                 return None
         slot = parse_segment(
             raw,
@@ -4856,7 +4856,7 @@ class ScheduleService:
             self.last_error = f"无法解析这一段：{result.text[:160]}"
             self._fail_backoff(cfg)
             if self._log and cfg.debug_mode:
-                self._log.info(f"[humanoid_core] 下一段解析失败: {self.last_error}")
+                self._log.info(f"[humanoid_life] 下一段解析失败: {self.last_error}")
             return None
         if (
             force_switch
@@ -4868,7 +4868,7 @@ class ScheduleService:
             self._last_outcome = "force_switch_failed"
             self._fail_backoff(cfg)
             if self._log and cfg.debug_mode:
-                self._log.info(f"[humanoid_core] 日程打断失败: {self.last_error}")
+                self._log.info(f"[humanoid_life] 日程打断失败: {self.last_error}")
             return None
         degraded = False
         # v4.4.0：自由日程照 private_companion 的做法——默认不再用「invented 硬拒 /
@@ -4899,14 +4899,14 @@ class ScheduleService:
                         self._bump_quality("structure_persist")
                     if self._log:
                         self._log.info(
-                            "[humanoid_core] 日程结构检查："
+                            "[humanoid_life] 日程结构检查："
                             + "/".join(free_issues)
                             + ("；重写后仍：" + "/".join(remain) if remain else "；重写后通过")
                             + f"（{self._scope.role_id}）"
                         )
                 elif self._log:
                     self._log.info(
-                        "[humanoid_core] 日程结构检查："
+                        "[humanoid_life] 日程结构检查："
                         + "/".join(free_issues)
                         + "（重写未拿到结果，保留模型这一版）"
                         + f"（{self._scope.role_id}）"
@@ -4994,7 +4994,7 @@ class ScheduleService:
                         if content:
                             reasons.append("设备/含糊词 " + "/".join(content))
                         self._log.info(
-                            "[humanoid_core] 日程质量闸："
+                            "[humanoid_life] 日程质量闸："
                             + "；".join(reasons)
                             + "，已降级为中性段"
                             f"（{self._scope.role_id}）"
@@ -5020,7 +5020,7 @@ class ScheduleService:
                     self._bump_quality("fallback")
                     if self._log:
                         self._log.info(
-                            "[humanoid_core] 日程质量闸：重写后仍有"
+                            "[humanoid_life] 日程质量闸：重写后仍有"
                             + "、".join(persistent_issues)
                             + "，已降级为中性段"
                             + f"（{self._scope.role_id}）"
@@ -5058,7 +5058,7 @@ class ScheduleService:
                 self._bump_quality("fallback")
                 if self._log:
                     self._log.info(
-                        "[humanoid_core] 日程最终校验：事件里仍有 "
+                        "[humanoid_life] 日程最终校验：事件里仍有 "
                         + "/".join(final_issues)
                         + "，已降级为中性段"
                         f"（{self._scope.role_id}）"
@@ -5079,7 +5079,7 @@ class ScheduleService:
         if self._log:
             # 带上是哪个 bot：多开时日志里分不清谁生成了谁没生成。
             self._log.info(
-                f"[humanoid_core] 日程已生成（{self._scope.role_id}）："
+                f"[humanoid_life] 日程已生成（{self._scope.role_id}）："
                 f"{slot.get('event')} {slot.get('start')}–{slot.get('end')}"
             )
         if not frame:
@@ -5723,7 +5723,7 @@ class ScheduleService:
                 pass
         if self._log and self.config.debug_mode:
             self._log.info(
-                f"[humanoid_core] 新的一段: {installed.get('start')}→{installed.get('end')} "
+                f"[humanoid_life] 新的一段: {installed.get('start')}→{installed.get('end')} "
                 f"{installed.get('event')}"
                 + (f"（结转到明天 {carry_end}）" if carry_end else "")
             )
@@ -5736,7 +5736,7 @@ class ScheduleService:
             persona = await self._persona()
         except Exception as exc:
             if self._log:
-                self._log.warning(f"[humanoid_core] 日程生成读人设失败，按无设 persona 排: {exc}")
+                self._log.warning(f"[humanoid_life] 日程生成读人设失败，按无设 persona 排: {exc}")
             return None
         self.last_persona = persona.label if persona and persona.usable else ""
         return persona

@@ -101,11 +101,11 @@ def _signals_line(signals: dict) -> str:
         )
     if state == "never_written":
         return (
-            f"- 社交层信号：装了自主拟人社交（它的目录在），但还没写过信号文件。"
+            f"- 社交层信号：装了主动社交（它的目录在），但还没写过信号文件。"
             f"v1.8.2 起它在启动时就会写一份；用旧版的话要等它跑完一轮（2~9 分钟）{tail}"
         )
     if state == "not_installed":
-        return "- 社交层信号：没装「自主拟人社交」插件。这不是故障——本插件单独也能跑。"
+        return "- 社交层信号：没装「主动社交」插件。这不是故障——本插件单独也能跑。"
     return f"- 社交层信号：读不到（拿不到 data 目录）{tail}"
 
 

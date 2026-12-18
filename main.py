@@ -1,4 +1,4 @@
-"""人形化核心伴侣 —— AstrBot 适配层。"""
+"""拟人生活伴侣 —— AstrBot 适配层。"""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ from .humanoid.text_utils import is_placeholder
 
 DATA_SUBDIR = ("plugin_data", "humanoid_core")
 
-HELP_TEXT = f"""📖 人形化核心伴侣 指令列表 (v{__version__})
+HELP_TEXT = f"""📖 拟人生活伴侣 指令列表 (v{__version__})
 
 查状态（不用前缀，直接打）：
 /你的状态 —— 精力、身体轴、生理、天气、日程、关系、注意力
@@ -104,7 +104,7 @@ HELP_TEXT = f"""📖 人形化核心伴侣 指令列表 (v{__version__})
 
 NO_PERMISSION = "❌ 权限不足，该指令仅管理员可用。"
 
-LOG_PREFIX = "[humanoid_core] "
+LOG_PREFIX = "[humanoid_life] "
 PERSONA_REQUIRED_MESSAGE = "当前会话没有可解析的人格，未创建实例。请先为该会话配置有效人设后重试。"
 _CORE_EVENT_EXTRA = "_hcore_persona_core"
 
@@ -1188,7 +1188,7 @@ def _resolve_data_root(context: Any = None) -> Path:
     """AstrBot 数据目录（data/）：官方 API → context 的插件数据目录 → 相对 data/。
 
     老框架没有 astrbot.core.utils.astrbot_path 时不能 Path(None) 直接炸在 __init__——
-    否则 4.0–4.5 会从「import 崩」变成「实例化崩」。回退口径与自主拟人社交插件一致
+    否则 4.0–4.5 会从「import 崩」变成「实例化崩」。回退口径与主动社交插件一致
     （那侧早已是三级回退），这里补齐。"""
     api = get_astrbot_data_path
     if callable(api):
@@ -2191,7 +2191,7 @@ class HumanoidCore(Star):
 
     @filter.command_group("拟人")
     def humanoid_group(self):
-        """人形化核心伴侣 · 管理员指令（都要 /拟人 前缀）
+        """拟人生活伴侣 · 管理员指令（都要 /拟人 前缀）
 
         改配置：时间 / 参照名称 / 诊断 / 设置 / 重载
         看角色：角色（列出所有身份档案，含面板「预置角色QQ」里预置的异机号）
@@ -3671,7 +3671,7 @@ class HumanoidCore(Star):
                 from .humanoid.prompt_builder import estimate_tokens
 
                 logger.info(
-                    f"[humanoid_core] 注入上下文 {len(injection)} 字符"
+                    f"[humanoid_life] 注入上下文 {len(injection)} 字符"
                     f" ≈{estimate_tokens(injection)} token（{self._config.inject_activity_context} 档）:\n{injection}"
                 )
 

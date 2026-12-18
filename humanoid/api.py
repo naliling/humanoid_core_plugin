@@ -2,7 +2,7 @@
 
 ## 为什么要有它
 
-社交层（`astrbot_plugin_autonomous_social`）现在只能读 Core 写盘的 `state.json`
+社交层（`astrbot_plugin_proactive_social`）现在只能读 Core 写盘的 `state.json`
 快照。那条路有三个治不好的毛病：
 
 1. **会旧**：快照按落盘节奏更新，而 `time` 块为了不让契约变成常驻写盘源、刻意不参与
@@ -1393,7 +1393,7 @@ class CoreFacade:
         if self._log is None:
             return
         try:
-            self._log.debug(f"[humanoid_core] 门面: {message}")
+            self._log.debug(f"[humanoid_life] 门面: {message}")
         except Exception:
             pass
 

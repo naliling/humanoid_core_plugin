@@ -1,4 +1,4 @@
-"""与「自主拟人社交」插件之间的契约。
+"""与「主动社交」插件之间的契约。
 
 v1.7.4 的社交层直接按结构读 Core 的 state.json（`roles[bid].self.energy` 等）。那是
 无契约的结构耦合：Core 改个字段名，联动就静默断掉，而且 Core 当时根本没有「她现在多想
@@ -84,7 +84,7 @@ SIGNALS_TTL_SECONDS = 3 * 3600.0
 SIGNALS_TTL_MAX_SECONDS = 6 * 3600.0
 # 下限：声明得比一分钟还短，只会让信号频繁被判过期，没有意义。
 SIGNALS_TTL_MIN_SECONDS = 60.0
-SOCIAL_PLUGIN_DIR_NAME = "astrbot_plugin_autonomous_social"
+SOCIAL_PLUGIN_DIR_NAME = "astrbot_plugin_proactive_social"
 SIGNALS_FILE_NAME = "humanoid_signals.json"
 # 信号文件正常只有几百字节。涨到兆级说明写方出事了（或文件坏了），读进来只会把内存
 # 吃光；判它「读不到」比判它「里面没有内容」安全——见 `status()` 里 `unreadable` 的说明。

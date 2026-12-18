@@ -172,10 +172,10 @@ class LogTest(unittest.TestCase):
 
     def test_log_receives_one_message_per_finding_with_prefix(self):
         seen = []
-        found = sa.log_legacy_role_buckets(self._finding_state(), seen.append, "[humanoid_core] ")
+        found = sa.log_legacy_role_buckets(self._finding_state(), seen.append, "[humanoid_life] ")
         self.assertEqual(len(found), 1)
         self.assertEqual(len(seen), 1)
-        self.assertTrue(seen[0].startswith("[humanoid_core] "))
+        self.assertTrue(seen[0].startswith("[humanoid_life] "))
         self.assertIn("3989477337", seen[0])
 
     def test_quiet_when_nothing_found(self):

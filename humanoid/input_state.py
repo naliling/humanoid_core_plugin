@@ -202,12 +202,12 @@ class InputStateNotifier:
             except asyncio.TimeoutError:
                 task.cancel()
                 self._log.debug(
-                    f"[humanoid_core] 输入状态任务 {STOP_WAIT_SECONDS:.0f}s 内没停下，已取消"
+                    f"[humanoid_life] 输入状态任务 {STOP_WAIT_SECONDS:.0f}s 内没停下，已取消"
                 )
             except asyncio.CancelledError:
                 pass
             except Exception as exc:  # pragma: no cover - 兜底
-                self._log.debug(f"[humanoid_core] 输入状态任务收尾异常: {exc}")
+                self._log.debug(f"[humanoid_life] 输入状态任务收尾异常: {exc}")
         self._last_active[key] = time.monotonic()
         self._sweep_last_active()
 
@@ -226,14 +226,14 @@ class InputStateNotifier:
                 # 单条回复的帧数上限（P2-12）：一条超长回复不该打上百次 call_action。
                 if self.max_frames and frames >= self.max_frames:
                     self._log.debug(
-                        f"[humanoid_core] 输入状态已达到单条回复上限 {self.max_frames} 帧，停止上报"
+                        f"[humanoid_life] 输入状态已达到单条回复上限 {self.max_frames} 帧，停止上报"
                     )
                     return
                 self._last_active[key] = time.monotonic()
                 await self._report(client, user_id)
                 frames += 1
                 if time.monotonic() >= deadline:
-                    self._log.debug(f"[humanoid_core] 输入状态上报超时（{self.timeout:.0f}s），停止")
+                    self._log.debug(f"[humanoid_life] 输入状态上报超时（{self.timeout:.0f}s），停止")
                     return
                 try:
                     await asyncio.wait_for(stop_event.wait(), timeout=self.interval)
@@ -243,7 +243,7 @@ class InputStateNotifier:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # pragma: no cover - 纯装饰，不往上抛
-            self._log.debug(f"[humanoid_core] 输入状态上报失败: {exc}")
+            self._log.debug(f"[humanoid_life] 输入状态上报失败: {exc}")
         finally:
             # 只清掉**还是自己**的那条记录：stop() 与 start() 可能交织，
             # 不加这个判断的话，旧任务的收尾会把刚起的新任务记录一起删掉，
@@ -263,7 +263,7 @@ class InputStateNotifier:
                 timeout=REPORT_TIMEOUT_SECONDS,
             )
         except Exception as exc:
-            self._log.debug(f"[humanoid_core] set_input_status 失败（可能不是 NapCat）: {exc}")
+            self._log.debug(f"[humanoid_life] set_input_status 失败（可能不是 NapCat）: {exc}")
             raise
 
 

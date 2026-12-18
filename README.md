@@ -1,8 +1,8 @@
-# 人形化核心伴侣
+# 拟人生活伴侣
 
 **她有身体、有日程、有情绪。** 插件负责「她此刻是什么状态」，怎么说话仍由大模型按人设决定。
 
-<sub>插件 ID `astrbot_plugin_humanoid_core` · 作者 娜莉灵 · 需要 AstrBot **>4.27.5** · Python 3.10+</sub>
+<sub>插件 ID `astrbot_plugin_humanoid_life` · 作者 娜莉灵 · 需要 AstrBot **>4.27.5** · Python 3.10+</sub>
 <sub>网页面板需要 AstrBot **4.30+**；4.27.5~4.29 上插件照常跑，只是没有页面入口</sub>
 
 ![version](https://img.shields.io/badge/version-v4.3.14-2563eb?style=flat-square)
@@ -11,7 +11,7 @@
 
 > **这是市场版。** 状态机、门槛、触发条件、群聊分级与安全判定与 Pro 版完全一致，差别只在注入文案的表述。
 > 两版共用一个数据目录，只装一个，随时互换不丢数据。
-> Pro 版仓库：[astrbot_plugin_humanoid_pro](https://github.com/naliling/astrbot_plugin_humanoid_pro)（插件 ID `astrbot_plugin_humanoid_pro`）
+> Pro 版仓库：[astrbot_plugin_humanoid_life_pro](https://github.com/AshCond/astrbot_plugin_humanoid_life_pro)（插件 ID `astrbot_plugin_humanoid_life_pro`）
 
 ---
 
@@ -24,7 +24,7 @@
 | 3 | 确认 AstrBot 里的人设 | 日程语气、生活特质都从这份人设读 |
 | 4 | （可选）填天气密钥 | `weather_api_key`，OpenWeather 免费档够用；不填也能跑 |
 
-装完就能用，不需要改别的。配置在 `data/config/astrbot_plugin_humanoid_core_config.json`，状态在 `data/plugin_data/humanoid_core/state.json`，卸载插件不会删这些。
+装完就能用，不需要改别的。配置在 `data/config/astrbot_plugin_humanoid_life_config.json`，状态在 `data/plugin_data/humanoid_core/state.json`，卸载插件不会删这些。
 
 ---
 
@@ -213,7 +213,7 @@
 | `closing_guard_enabled` | 开 | 她已经道过晚安、对方也只回晚安时，不再补一条同义道别 |
 | `input_state_enabled` | 开 | 私聊回复时显示「正在输入」（仅 NapCat） |
 | `mood_data_retention_days` | 30 | 这么多天没说话，情绪档案回初始值（称呼保留） |
-| `contract_enabled` | 开 | 跨插件契约总开关；关掉不再向「自主拟人社交」导出状态 |
+| `contract_enabled` | 开 | 跨插件契约总开关；关掉不再向「主动社交」导出状态 |
 | `cooling_enabled` | 开 | 冷静期：好感跌破门槛后冷着一段时间，且不主动找他 |
 | `soma_enabled` | 开 | 关掉则身体轴只保留精力一个数 |
 | `mood_negative_streak_required` | 2 | 连着几句难听话才扣好感；1 = 每句都扣 |
@@ -252,11 +252,11 @@
 
 ---
 
-## 与自主拟人社交联动
+## 与主动社交联动
 
-建议搭配 **自主拟人社交 v1.28.17+**（契约 v3：身体块不可用时数值为 `null`）。装了时她把身体、日程、关系、称呼与亲密状态一起导出，由对方决定什么时候主动开口；没装也能独立跑，只是没人替她先说话。
+建议搭配 **主动社交 v1.28.17+**（契约 v3：身体块不可用时数值为 `null`）。装了时她把身体、日程、关系、称呼与亲密状态一起导出，由对方决定什么时候主动开口；没装也能独立跑，只是没人替她先说话。
 
-| 职责 | 人形化核心伴侣 | 自主拟人社交 |
+| 职责 | 拟人生活伴侣 | 主动社交 |
 | --- | --- | --- |
 | 主要工作 | 维护身体、情绪、日程、关系 | 决定是否主动联系、联系谁、聊什么 |
 | 主动发消息 | 不负责 | 负责 |
@@ -395,7 +395,7 @@
 
 | 你想做什么 | 怎么反馈 |
 | --- | --- |
-| 发现 bug | [提 issue](https://github.com/naliling/astrbot_plugin_humanoid_core/issues)，带上 `/拟人 诊断` 的输出 |
+| 发现 bug | [提 issue](https://github.com/AshCond/astrbot_plugin_humanoid_life/issues)，带上 `/拟人 诊断` 的输出 |
 | 想要新功能 | 说清使用场景 |
 | 文档看不懂 | 直接说是哪句 |
 | 会写代码 | 欢迎 PR，合并后署名 |

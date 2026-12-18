@@ -19,7 +19,7 @@ _ARRAY_WRAPPER_KEYS = ("schedule", "slots", "data", "items", "result")
 
 def _debug(message: str) -> None:
     try:
-        _LOG.debug(f"[humanoid_core] JSON 提取: {message}")
+        _LOG.debug(f"[humanoid_life] JSON 提取: {message}")
     except Exception:
         pass
 

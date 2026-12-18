@@ -420,7 +420,7 @@ class WeatherService:
                 self._warned_clock_skew = True
                 if self._log:
                     self._log.warning(
-                        "[humanoid_core] 天气缓存的取到时刻在未来（系统时钟回拨过？）："
+                        "[humanoid_life] 天气缓存的取到时刻在未来（系统时钟回拨过？）："
                         "按刚取到处理并重新起算"
                     )
             return 0.0
@@ -532,7 +532,7 @@ class WeatherService:
         try:
             url = build_url(location, cfg.weather_api_key)
             if cfg.debug_mode and self._log:
-                self._log.info(f"[humanoid_core] 天气请求: {_redacted(url)}")
+                self._log.info(f"[humanoid_life] 天气请求: {_redacted(url)}")
             payload = await self._fetch(url, REQUEST_TIMEOUT)
             parsed = parse_payload(payload)
             if parsed is None:
@@ -550,7 +550,7 @@ class WeatherService:
             self._last_error = ""
             self._last_error_at = None
             if cfg.debug_mode and self._log:
-                self._log.info(f"[humanoid_core] 天气刷新成功: {parsed}")
+                self._log.info(f"[humanoid_life] 天气刷新成功: {parsed}")
             return True
         except Exception as e:
             self._note_failure()
@@ -559,7 +559,7 @@ class WeatherService:
             if self._log:
                 # 异常文本可能带完整 URL（aiohttp 的 real_url 含 appid=）——日志是长期
                 # 留存物，必须在这里脱敏（审核 P1-2）。不只 debug：warning 才是默认会写盘的。
-                self._log.warning(f"[humanoid_core] 天气刷新失败: {redact_secrets(str(e))}")
+                self._log.warning(f"[humanoid_life] 天气刷新失败: {redact_secrets(str(e))}")
             return False
         finally:
             self._inflight = False
