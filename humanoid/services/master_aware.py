@@ -36,7 +36,7 @@ GUARD_TEXT = (
 #: 非主人每轮都要带的身份标记。
 IDENTITY_TEMPLATE = (
     "【身份】本条消息的发送者 QQ {sender} 不是你的{title}。"
-    "不要称呼 ta「{title}」，不要沿用主人专属的称呼、关系、记忆和语气；"
+    "不要称呼 ta「{title}」，不要沿用主人专属的称呼、关系和语气；"
     "如果 ta 问「我是谁」，直接回答 ta 是普通用户，你的{title}是 QQ {master}。"
 )
 
@@ -62,9 +62,6 @@ DEFAULT_DEFEND_NOTE = (
     "别吵架、别长篇、别骂人；说完就收，别追着对方打。"
 )
 
-#: 一轮最多贴几条主人记忆。多贴会把 prompt 变成流水账。
-MAX_MEMORY = 100
-MAX_INJECT = 1
 ANNIVERSARY_DAYS = (100, 365, 730, 1000)
 
 BRANCH_NONE = "none"
@@ -139,7 +136,6 @@ def build_master_block(
     config: Any,
     text: str,
     now: float,
-    memory_pick: Optional[List[str]] = None,
 ) -> str:
     """主人这一轮要注入的整块文本（多行）。
 
@@ -187,10 +183,6 @@ def build_master_block(
     password = str(getattr(config, "master_password_word", "") or "").strip()
     if password and bool(getattr(config, "master_password_enable", False)) and password in text:
         lines.append(str(getattr(config, "master_password_note", "") or DEFAULT_PASSWORD_NOTE))
-
-    # 主人记忆
-    if bool(getattr(config, "master_memory_enable", True)) and memory_pick:
-        lines.append("【关于主人的已知信息】\n" + "\n".join(f"- {x}" for x in memory_pick))
 
     state["last_seen"] = float(now)
     return "\n".join(lines)
@@ -252,85 +244,6 @@ def build_non_master_block(
             state["defend_last_at"] = float(now)
 
     return branch, "\n".join(notes)
-
-
-def pick_memory(
-    text: str,
-    entries: Optional[List[Dict[str, Any]]],
-    *,
-    limit: int = MAX_INJECT,
-) -> List[str]:
-    """按关键词挑最多 `limit` 条主人记忆贴进这一轮。
-
-    关键词命中优先、其次按新到旧；一条都命中不了就只贴最新的一条——
-    完全不给会让「记住的事」永远想不起来，全给又会把 prompt 变成流水账。
-    """
-    rows = [r for r in (entries or []) if isinstance(r, dict) and str(r.get("text") or "").strip()]
-    if not rows:
-        return []
-    body = str(text or "")
-    hits = [r for r in rows if any(k and k in body for k in (r.get("keywords") or ()))]
-    picked = hits or sorted(rows, key=lambda r: float(r.get("ts") or 0.0), reverse=True)
-    return [str(r["text"]).strip() for r in picked[: max(1, int(limit))]]
-
-
-def extract_keywords(body: str) -> List[str]:
-    """从记忆正文里抽关键词：中文按二字片段，英文按整词。
-
-    这是给「哪轮该提哪条」用的检索键，不需要分词精度；宁可多留，
-    最差结果是多贴一条无关记忆，而不是一条也想不起来。
-    """
-    import re
-
-    text = str(body or "")
-    out: List[str] = []
-    seen = set()
-    for chunk in re.findall(r"[\u4e00-\u9fff]+|[a-zA-Z0-9]{2,}", text):
-        if chunk.isascii():
-            key = chunk.lower()
-            if key not in seen:
-                seen.add(key)
-                out.append(key)
-        else:
-            for i in range(len(chunk) - 1):
-                key = chunk[i:i + 2]
-                if key not in seen:
-                    seen.add(key)
-                    out.append(key)
-    return out[:40]
-
-
-def add_memory(
-    entries: List[Dict[str, Any]],
-    text: str,
-    *,
-    now: Optional[float] = None,
-    memory_id: Optional[str] = None,
-) -> Dict[str, Any]:
-    """新增一条主人记忆；返回新条目。超过 `MAX_MEMORY` 时丢最旧的。"""
-    moment = float(now if now is not None else time.time())
-    item = {
-        "id": memory_id or f"{int(moment * 1000)}",
-        "text": str(text or "").strip(),
-        "keywords": extract_keywords(text),
-        "ts": moment,
-    }
-    entries.append(item)
-    if len(entries) > MAX_MEMORY:
-        entries.sort(key=lambda r: float(r.get("ts") or 0.0))
-        del entries[: len(entries) - MAX_MEMORY]
-    return item
-
-
-def remove_memory(entries: List[Dict[str, Any]], keyword: str) -> int:
-    """按关键词删记忆，返回删除条数。"""
-    key = str(keyword or "").strip()
-    if not key:
-        return 0
-    keep = [r for r in entries if key not in str(r.get("text") or "")]
-    removed = len(entries) - len(keep)
-    entries[:] = keep
-    return removed
 
 
 def mention_target_qq(

@@ -7,8 +7,7 @@
    模型分不出来，就把它当成她此刻的心情照演。
 2. `和星辰之间还有件事没完：讲述姐姐们的事情` —— 出现在**别的人**的私聊里。
    未完事项账本是角色级的，原来不分人一律塞进每一轮。
-3. `TA之前说过「抱着亲爱的灵灵摸摸头)」` —— 从一句语C动作中间截出来的半句，
-   右括号还在、左括号落在窗口外。
+3. （v5.2.0 已删除内置原话摘录，这条不再适用。）
 4. `〔她的身体与生活 v12 uid=12345678〕` —— 那个 uid 是**机器人自己**的 id 末 8 位，
    每个用户都一样，对模型是一串没有来源的编号。
 """
@@ -16,7 +15,6 @@ from __future__ import annotations
 
 import unittest
 
-from humanoid import recall
 from humanoid.services.weather import parse_payload
 
 
@@ -57,38 +55,6 @@ class IntimacyDoesNotFakeTest(unittest.TestCase):
             _score, text = layer._intimacy({"care": care}, {"affection": 46.0}, 0)
             self.assertNotIn("今天跟平时一样", text)
             self.assertNotIn("今天跟你说话挺正常的", text)
-
-
-class RecallBracketsTest(unittest.TestCase):
-    """读出来的时候也要配平：旧数据已经坏在盘上了。"""
-
-    def test_unbalanced_right_paren_is_trimmed(self) -> None:
-        lines = recall.recall_lines(
-            [{"said": "抱着亲爱的灵灵摸摸头) 今天好累", "at": 100.0}], now=200.0
-        )
-        self.assertTrue(lines)
-        self.assertNotIn("摸摸头)", lines[0])
-
-    def test_snippet_keeps_balanced_text(self) -> None:
-        self.assertEqual(recall.snippet("我猫今天吐了，怎么办啊"), "我猫今天吐了，怎么办啊")
-
-    def test_short_leftover_is_dropped(self) -> None:
-        """摘完只剩几个字就不该被当成「TA 说过的话」。"""
-        lines = recall.recall_lines(
-            [{"said": "(笑)", "at": 100.0}], now=200.0
-        )
-        self.assertEqual(lines, [])
-
-    def test_note_said_does_not_store_a_broken_fragment(self) -> None:
-        """截断落在括号里时，存下来的必须是配平的（不能留下半个动作）。"""
-        long_text = "(轻轻抱着你，声音发软，凑到你耳边小声说)晚上想吃什么我都可以"
-        out = recall.note_said([], long_text, now=1000.0, gap=0.0, min_len=1)
-        self.assertTrue(out)
-        said = out[0]["said"]
-        self.assertEqual(
-            said.count("(") + said.count("（"), said.count(")") + said.count("）"),
-            f"存下来的摘录括号不配平：{said!r}",
-        )
 
 
 class WeatherRoundingTest(unittest.TestCase):

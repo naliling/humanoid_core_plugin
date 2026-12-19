@@ -19,7 +19,6 @@ from .. import clock as _clock
 from ..data.mood_map import generate_mood_tag, get_mood_label
 from ..jsonx import extract_json_object
 from ..llm import PURPOSE_MOOD, LLMGateway
-from ..recall import MAX_SNIPPETS, note_said, recall_lines
 from ..text_utils import is_placeholder as _is_placeholder
 from ..wording import pick
 from ..role_scope import RoleScope
@@ -414,7 +413,7 @@ RETENTION_DROPPED_FIELDS = (
 
 # 长期不活跃（D4）：只剩这些字段的用户条目**没有任何可清理的内容**——字段清理对它
 # 无效，原来的 `prune_expired` 直接 `continue`，于是它们永久留在 state.json 里。
-# 名单之外还有别的键（亲密计数、情绪记忆…）就保留：「有好感/有记忆的用户」不删。
+# 名单之外还有别的键（情绪记忆…）就保留：「有好感/有记忆的用户」不删。
 _STALE_SHELL_FIELDS = (
     "nickname", "nickname_src", "first_met", "last_interaction",
     "display_name", "display_name_at",
@@ -1105,25 +1104,6 @@ class MoodService:
         # 纯查询，不建条目（同上：群聊里每人查一次就会留下空壳）。
         return self._scope.peek_user(user_id, "mood_tag", "")
 
-    def said(self, user_id: str) -> list:
-        """隔一段时间采样下来的对方原话。
-
-        只读：走 `peek_user`。这里以前用 `get_user`，而它是**读就建条目**的——注入层
-        每轮都会走到这条路上，于是「被看一眼」就给人留一个永久空壳（`peek_user` 的
-        文档说的正是这件事）。
-        """
-        return self._scope.peek_user(user_id, "said") or []
-
-    def note_said(self, user_id: str, text: str, now: float | None = None) -> list:
-        """按采样规则记一句对方原话。没变化时不写盘。"""
-        fresh = note_said(
-            self.said(user_id), text, self._time() if now is None else now, limit=MAX_SNIPPETS
-        )
-        if fresh == self.said(user_id):
-            return fresh
-        self._scope.set_user(user_id, "said", fresh)
-        return fresh
-
     # 她自己说过的话，以及**对方接没接住**。
     #
     # 以前情绪分析只看得见「用户说了什么」——于是「她说完没人接」和「她说完对方认真
@@ -1134,7 +1114,7 @@ class MoodService:
     SPOKE_DEDUP_SECONDS = 90.0
 
     def spoke(self, user_id: str) -> list:
-        # 同 `said`：只读用 peek，别因为「看一眼她说过什么」就给对方建条目。
+        # 只读用 peek，别因为「看一眼她说过什么」就给对方建条目。
         rows = self._scope.peek_user(user_id, "spoke_log") or []
         # 旧版本把渲染占位符当成她的原话记过账（v3.1.35）：读的时候一律滤掉，
         # 情绪分析与提示词就不会再吃一遍。
@@ -1230,10 +1210,6 @@ class MoodService:
         self._scope.set_user(user_id, "end_intent_at", stamp)
         self._scope.mark_dirty()
         return True
-
-    def recall_lines(self, user_id: str, max_items: int = 2) -> list[str]:
-        """给注入用的一行：TA 之前说过什么。没记过就是空。"""
-        return recall_lines(self.said(user_id), self._time(), max_items=max_items)
 
     def nickname(self, user_id: str) -> str:
         # 纯查询，不建条目：群聊里给每个人查一次称呼，不该因此在状态文件里留下几百个空壳。
@@ -1552,7 +1528,7 @@ class MoodService:
         v2.28.9（D4）：**没有可清理字段**的条目（只剩 `nickname` / `nickname_src` /
         `first_met` / `display_name` 这类被刻意保留的东西）原来被直接跳过，于是永久留存。
         现在它们不活跃超过 `STALE_USER_RETENTION_DAYS` 就**整条删除**；名单之外还有别的键
-        （亲密计数、情绪记忆…）的一律保留。
+        （情绪记忆…）的一律保留。
 
         v2.28.9：`display_name` / `display_name_at` 加进保留名单（同 `nickname`）：
         情绪档案 7 天不活跃会被清回初始值，但「怎么叫 TA」不该跟着丢——否则跨插件那边
@@ -1975,10 +1951,10 @@ class MoodService:
 
             delta = self._resolve_delta(base_delta, llm_delta)
             # 顺序（v2.28）：**补充判断先折进 delta，三道闸最后过**。
-            # 恢复侧与亲密请求原先跑在 `_apply_modifiers` 之后，等于绕开单句封顶、
+            # 恢复侧原先跑在 `_apply_modifiers` 之后，等于绕开单句封顶、
             # 同类递减与每日净增封顶，也不进 `warm_day` 的当日账：道歉一次能加到 4.7
-            # （声明上限 2.4）、求亲密一次白加 2.0 亲近欲且没有任何日上限。
-            # 折进来之后封顶/递减/日封顶对它们一律生效，记账也自动落进当日额度。
+            # （声明上限 2.4）。折进来之后封顶/递减/日封顶对它们一律生效，
+            # 记账也自动落进当日额度。
             # `severe` 是「强迫」标记：它要当场扣好感，不能被「连续才扣」的门槛归零。
             delta = self._apply_recovery(delta, record, text)
             delta = self._apply_modifiers(delta, user_id, warm_key, _neg_key_for(text), False)
@@ -2655,7 +2631,7 @@ class MoodService:
     #
     # 120h（5 天）时，日净增与时衰在 ledger≈25（aff≈60）处平衡——持续认真聊天也到不了
     # 70。168h（7 天）把平衡点推高到 ledger≈33（aff≈68，正是「12~14 天到关系明显变好」
-    # 的那条曲线）；再配上偶发的高光互动（亲密类单句收益更高）就能到 70 上下。
+    # 的那条曲线）；再配上偶发的高光互动（高光单句收益更高）就能到 70 上下。
     # 注意 ledger≈33 对应的是**日净增 3.1**，与 `DAILY_NET_GAIN_CAP` 是配套的两个数，
     # 改一个必须重标另一个。
     LEDGER_HALF_LIFE_HOURS = 168.0
@@ -3253,9 +3229,9 @@ class MoodService:
         net = self._ledger_total(record, now)
         # v3.0.1：**保留账本**，只把基线挪到「设定值 - 账本净值」上。
         #
-        # 原来是「affection = base = 设定值」再 pop 掉账本：场景结算的 occurrence_effects
-        # 每次都会调本方法，于是一场亲密戏就把这段关系攒下的全部账目抹掉、基线也被
-        # 重置成当时的值——用户看到的是一段时间后好感莫名其妙回退。
+        # 原来是「affection = base = 设定值」再 pop 掉账本：旧版场景结算每次都会调
+        # 本方法，于是把这段关系攒下的全部账目抹掉、基线也被重置成当时的值——
+        # 用户看到的是一段时间后好感莫名其妙回退。
         # 现在只挪基线，账本和它记着的历史都留着；算出来越界（<0 或 >100）时才退回
         # 清账本的旧行为。
         new_base = clamped - net

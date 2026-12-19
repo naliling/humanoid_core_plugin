@@ -206,6 +206,67 @@ class StyleStore:
         rows.sort(key=lambda r: (r.get("status") == "review", r.get("created_at", 0)))
         return rows
 
+    def add(
+        self,
+        text: str,
+        user_id: str,
+        *,
+        status: str = "active",
+        is_group: bool = False,
+    ) -> Optional[dict[str, Any]]:
+        """面板/管理员手动新增一条表达偏好；同一用户的相同文本复用原条目。"""
+        body = str(text or "").strip()[:80]
+        uid = str(user_id or "").strip()
+        if not body or not uid:
+            return None
+        state = status if status in ("review", "active") else "active"
+        items = self._data.setdefault("items", [])
+        for row in items:
+            if (
+                isinstance(row, dict)
+                and row.get("user_id") == uid
+                and row.get("text") == body
+                and row.get("status") != "retired"
+            ):
+                row["status"] = state
+                self._save()
+                return row
+        item_id = hashlib.sha1(
+            f"{uid}|{body}|{self._time()}|{len(items)}".encode("utf-8")
+        ).hexdigest()[:8]
+        row = {
+            "id": item_id,
+            "text": body,
+            "user_id": uid,
+            "status": state,
+            "created_at": self._time(),
+            "is_group": bool(is_group),
+            "source": "manual",
+        }
+        items.append(row)
+        if len(items) > 50:
+            items.sort(key=lambda r: (r.get("status") == "retired", r.get("created_at", 0)))
+            self._data["items"] = items[-50:]
+        self._save()
+        return row
+
+    def update_text(self, item_id: str, text: str) -> Optional[dict[str, Any]]:
+        """改一条表达偏好的文本；空文本或找不到返回 None。"""
+        body = str(text or "").strip()[:80]
+        if not body:
+            return None
+        target = str(item_id or "").strip().lower()
+        for row in self._data.get("items") or []:
+            if not isinstance(row, dict):
+                continue
+            rid = str(row.get("id", "")).lower()
+            if rid == target or rid.startswith(target):
+                row["text"] = body
+                row["updated_at"] = self._time()
+                self._save()
+                return row
+        return None
+
     def approve(self, item_id: str) -> Optional[dict[str, Any]]:
         target = str(item_id or "").strip().lower()
         for row in self._data.get("items") or []:

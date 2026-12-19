@@ -1,4 +1,4 @@
-"""B7 / t4-runtime：人格重排标记、主动消息文本、ccb_settle 文档。
+"""B7 / t4-runtime：人格重排标记与主动消息文本。
 
 三条都是「记账写在副作用之前」的同型缺陷，用例直接盯记账位置：
 
@@ -8,7 +8,6 @@
   而重排只跟「人设是谁 + 今天」有关。
 * #138 `_note_social_outgoing` 先落去重时间戳再取文本：取文本抛一次异常，这一次
   「她主动开口」就永久丢失（下一轮 `at <= last_at` 直接返回），且没有任何日志。
-* #165 `ccb_settle` 的 docstring 说做两件事（回落欲望 + 记 peak），实现只做一件。
 """
 from __future__ import annotations
 

@@ -1,8 +1,7 @@
-"""v2.27.8：负向不再比正向凶 + 冷静期 + 成人档分级解锁。
+"""v2.27.8：负向不再比正向凶 + 冷静期 + 情绪分级。
 
-用户反馈「情绪下降特别快」，以及成人档够不着、亲密请求没分寸。这一版给负向也上了
-对称的闸、补了恢复侧与冷静期，并把成人档从单一高门槛改成分级解锁。本文件盯的是
-这些行为在**修改后不许回退**，外加两处易误判词面（「操心」「妈妈」「裸辞」）。
+用户反馈「情绪下降特别快」，这一版给负向也上了对称的闸、补了恢复侧与冷静期。
+本文件盯的是这些行为在**修改后不许回退**，外加两处易误判词面（「操心」「妈妈」「裸辞」）。
 """
 from __future__ import annotations
 
@@ -475,9 +474,9 @@ class StaleShellPrune(unittest.TestCase):
         self.assertIn("new", svc._scope.all_user_ids())
 
     def test_shell_with_other_state_is_kept(self):
-        """有亲密计数/记忆的用户不删。"""
+        """有额外状态/记忆的用户不删。"""
         svc, _clock = _svc()
-        self._stale(svc, "old", 200, ccb_done_count=3.0)
+        self._stale(svc, "old", 200, custom_state="keep")
         self.assertEqual(svc.prune_expired(), 0)
         self.assertIn("old", svc._scope.all_user_ids())
 

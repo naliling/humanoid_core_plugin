@@ -31,7 +31,7 @@ from humanoid.link import (
 )
 
 from .test_link import Harness
-from .ccb_free_helpers import FEMALE, _core, _mood, _ready
+from .core_helpers import FEMALE, _core, _mood, _ready
 
 
 def _facade(core):
@@ -167,7 +167,7 @@ class SelfStateTriStateTest(unittest.TestCase):
     """门面的 self_state：睡着可以是「不知道」，而不是 `False`。"""
 
     def test_live_state_is_available(self):
-        core = _core(True)
+        core = _core()
         _mood(core)
         contract = build_contract(core)
         got = _facade(core)._self_state(core, contract, contract["body"])
@@ -178,7 +178,7 @@ class SelfStateTriStateTest(unittest.TestCase):
                              "显著度是按名次估的，必须标出来，别让消费方当成实测值")
 
     def test_soma_disabled_says_unavailable(self):
-        core = _core(True, soma_enabled=False)
+        core = _core(soma_enabled=False)
         contract = build_contract(core)
         got = _facade(core)._self_state(core, contract, contract["body"])
         self.assertIs(got["available"], False)
@@ -190,14 +190,14 @@ class WakeTriStateTest(unittest.TestCase):
     """wake 段要说明它从哪来（现算 / 契约 / 都没有）。"""
 
     def test_live_wake_is_marked_live(self):
-        core = _core(True)
+        core = _core()
         contract = build_contract(core)
         got = _facade(core)._wake(core, contract, contract["body"])
         self.assertIs(got["available"], True)
         self.assertEqual(got["source"], "live")
 
     def test_no_contract_and_no_soma_is_unavailable(self):
-        core = _core(True, soma_enabled=False)
+        core = _core(soma_enabled=False)
         contract = build_contract(core)
         got = _facade(core)._wake(core, contract, contract["body"])
         self.assertIs(got["available"], False)
@@ -208,13 +208,13 @@ class FacadeKnownTest(unittest.TestCase):
     """没有档案时给的是配置初始值，必须标 known=false。"""
 
     def test_unknown_user_is_marked_as_default(self):
-        core = _core(True)
+        core = _core()
         got = _facade(core)._user(core, "bot1", "stranger")
         self.assertIs(got["known"], False)
         self.assertEqual(got["affection_source"], "config_default")
 
     def test_existing_record_is_marked_as_record(self):
-        core = _core(True)
+        core = _core()
         _mood(core)
         got = _facade(core)._user(core, "bot1", "u1")
         self.assertIs(got["known"], True)
@@ -222,7 +222,7 @@ class FacadeKnownTest(unittest.TestCase):
         self.assertEqual(got["affection"], 92.0)
 
     def test_relationship_carries_known_too(self):
-        core = _core(True)
+        core = _core()
         got = _facade(core)._relationship(core, "stranger")
         self.assertIs(got["known"], False)
         self.assertEqual(got["affection_source"], "config_default")
@@ -232,12 +232,12 @@ class OutfitSourceTest(unittest.TestCase):
     """面板要说出这句穿着是从哪来的：人设原文 ≠ 按物种自动挑。"""
 
     def test_persona_clothing_is_reported_as_persona(self):
-        core = _core(True, persona=FEMALE + "她今天穿着一件米白色的针织开衫。")
+        core = _core(persona=FEMALE + "她今天穿着一件米白色的针织开衫。")
         self.assertEqual(core.outfit_info()["source"], "人设（原文）")
         self.assertIn("针织开衫", core.outfit_text())
 
     def test_unknown_kind_is_not_reported_as_auto(self):
-        core = _core(True, persona="你是小满。")
+        core = _core(persona="你是小满。")
         info = core.outfit_info()
         self.assertEqual(info["kind"], "")
         self.assertNotIn("自动（按物种", info["source"])

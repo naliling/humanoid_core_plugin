@@ -169,28 +169,6 @@ class EventLifecycle(unittest.TestCase):
         self.assertIn("非有限", log.text("warning"))
 
 
-class RecallChunkCost(unittest.TestCase):
-    """`_chunks` 以前连 2 字片段一起抽（约 117 个/条），再对 6 条原话各跑一遍。"""
-
-    def test_no_two_char_fragments(self):
-        from humanoid.services.behavior import _chunks
-
-        frags = _chunks("今天跟产品经理吵了一架")
-        self.assertTrue(frags)
-        self.assertTrue(all(len(f) >= 3 for f in frags), "2 字片段没有判别力，只会翻倍搜索次数")
-        self.assertLess(len(frags), 60)
-
-    def test_touches_recalled_matches_across_lines(self):
-        class RecallMood(FakeMood):
-            def recall_lines(self, user_id, limit=6):
-                return ["TA之前说过「我猫今天吐了」"]
-
-        core = _core_with(_scope_with())
-        core.mood = RecallMood()
-        service = BehaviorService(core)
-        self.assertTrue(service._touches_recalled("u", "我家猫今天吐了"))
-        self.assertFalse(service._touches_recalled("u", "今天天气不错"))
-
 
 if __name__ == "__main__":
     unittest.main()

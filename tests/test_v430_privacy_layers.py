@@ -4,7 +4,6 @@
 三条根因各有一组断言：
 * 层 A（self_layer_text）不能把对方写进她的自我认知；
 * 反思只读层 A（public_only），私人对话不进角色级；
-* 亲密记忆队列重启后仍在盘上，写完才删。
 """
 
 import os
@@ -14,33 +13,6 @@ from types import SimpleNamespace
 
 from humanoid import experience as _experience
 from humanoid import link as _link
-from humanoid.core_instance import HumanoidCoreInstance
-
-
-class _FakeScope:
-    """替身：只实现队列用到的两个方法与 last_umo。"""
-
-    def __init__(self, data=None):
-        self.data = dict(data or {})
-        self.writes = []
-
-    def get_self(self, key, default=None):
-        return self.data.get(key, default)
-
-    def set_self(self, key, value):
-        self.data[key] = value
-        self.writes.append(key)
-
-
-def _reborn(scope):
-    """模拟进程重启：新对象 + 从角色 self 区恢复队列。"""
-    core = object.__new__(HumanoidCoreInstance)
-    core._scope = scope
-    core._intimacy_memory_queue = []
-    core._intimacy_memory_warned = False
-    core._log = None
-    core._load_intimacy_queue()
-    return core
 
 
 class SelfLayerTextTest(unittest.TestCase):

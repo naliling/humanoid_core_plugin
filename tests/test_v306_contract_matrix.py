@@ -51,7 +51,7 @@ from datetime import datetime
 from tests.fakes import FrozenClock
 
 from .test_link import Harness
-from .ccb_free_helpers import _core, _mood, _ready
+from .core_helpers import _core, _mood, _ready
 
 
 def _facade(core):
@@ -235,7 +235,7 @@ class FacadeClockMatrixTest(unittest.TestCase):
     """时钟入口：时区不知道时要给 null + unknown，不能落成 0（=UTC）。"""
 
     def test_naive_clock_reports_unknown_offset(self):
-        core = _core(True)
+        core = _core()
         # 共享夹具的钟带她的时区（那是日键测试需要的）；这个用例要的正好相反：
         # 钟本身不知道时区时，偏移必须报 null + unknown，而不是落成宿主偏移。
         core.clock = FrozenClock(datetime(2026, 9, 26, 23, 0))
@@ -250,25 +250,25 @@ class FacadeUserRelationshipMatrixTest(unittest.TestCase):
     """档案入口：配置初始值必须标 config_default，且不能伪造注意力。"""
 
     def test_unknown_user_is_marked_as_config_default(self):
-        core = _core(True)
+        core = _core()
         got = _facade(core)._user(core, "bot1", "stranger")
         self.assertIs(got["known"], False)
         self.assertEqual(got["affection_source"], "config_default")
 
     def test_unknown_user_has_no_attention(self):
-        core = _core(True)
+        core = _core()
         got = _facade(core)._user(core, "bot1", "stranger")
         self.assertEqual(got["attention"], {}, "没有档案就没有注意力分配，不能给 0/0/0")
 
     def test_existing_record_is_marked_as_record(self):
-        core = _core(True)
+        core = _core()
         _mood(core)
         got = _facade(core)._user(core, "bot1", "u1")
         self.assertIs(got["known"], True)
         self.assertEqual(got["affection_source"], "record")
 
     def test_relationship_unknown_user_is_marked(self):
-        core = _core(True)
+        core = _core()
         got = _facade(core)._relationship(core, "stranger")
         self.assertIs(got["known"], False)
         self.assertEqual(got["affection_source"], "config_default")
@@ -356,7 +356,7 @@ class ContractWakeConsistencyTest(unittest.TestCase):
             harness.store.flush_sync()
 
     def test_live_body_wake_is_a_bool(self):
-        core = _core(True)
+        core = _core()
         wake = build_contract(core)["wake"]
         self.assertIsInstance(wake["asleep"], bool)
 

@@ -275,7 +275,7 @@ class DefaultsTest(unittest.TestCase):
 
     def test_zero_is_a_real_value(self):
         # 旧代码 `float(profile.get("aggression", 25.0) or 25.0)` 把 0 读成 25，
-        # 而 ccb 里写着「aggression 0 是明确的不想」，读成 25 等于把拒绝改成愿意。
+        # 而状态里写着「aggression 0 是明确的不想」，读成 25 等于把拒绝改成愿意。
         self.assertEqual(snap.aggression_default(cfg(mood_initial_aggression=0)), 0.0)
 
     def test_bad_config_value_falls_back(self):

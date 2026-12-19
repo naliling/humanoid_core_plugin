@@ -23,7 +23,6 @@ from humanoid.services.schedule import (
 )
 from .slot_fixtures import normalize_slots
 from humanoid.state import StateStore
-from humanoid.recall import note_said, recall_lines, snippet
 
 from .fakes import (
     FakeContext,
@@ -423,145 +422,6 @@ class DayNarrativeTest(unittest.TestCase):
         self.assertIn("跟客户过方案", got["doing"])
 
 
-class RecallTest(unittest.TestCase):
-    """记得住聊过的事：按间隔采样对方原话，不为此多调一次模型。"""
-
-    def test_short_replies_are_not_memorised(self):
-        self.assertEqual(note_said([], "嗯", 1000.0), [])
-        self.assertEqual(note_said([], "好的", 1000.0), [])
-
-    def test_sampling_gap_keeps_it_out_of_recent_history(self):
-        got = note_said([], "我明天上午十点有一场面试", 1000.0)
-        self.assertEqual(len(got), 1)
-        # 三分钟内接着聊的每句话都记，就只是最近几条聊天记录而已
-        again = note_said(got, "面试要考两小时的专业课", 1120.0)
-        self.assertEqual(len(again), 1, "采样间隔内的消息不该一条条都记下去")
-        later = note_said(got, "面试要考两小时的专业课", 4000.0)
-        self.assertEqual(len(later), 2)
-        self.assertEqual(later[0]["said"], "面试要考两小时的专业课")
-
-    def test_list_is_capped(self):
-        got = []
-        for i in range(10):
-            got = note_said(got, f"这是第{i}条要记住的事情啊", 1000.0 + i * 7200.0)
-        self.assertLessEqual(len(got), 4)
-        self.assertIn("第9", got[0]["said"])
-
-    def test_snippet_ends_on_a_clause_boundary(self):
-        body = "今天跟产品经理吵了一架，他说这个需求本周就要，我真的很烦"
-        cut = snippet(body)
-        self.assertLessEqual(len(cut), 26)
-        self.assertTrue(body.startswith(cut.rstrip("…")))
-        self.assertTrue(cut.endswith("…") or cut.endswith("要"), "要么收到子句边界，要么标上省略号")
-        self.assertNotIn("我真的很烦", cut)
-
-    def test_recall_line_reports_who_said_it(self):
-        got = note_said([], "我猫今天吐了，带去医院看了一下", 1000.0)
-        lines = recall_lines(got, 1000.0 + 600)
-        self.assertEqual(len(lines), 1)
-        self.assertIn("TA之前说过", lines[0])
-        self.assertIn("我猫今天吐了", lines[0])
-
-    def test_stale_memories_are_not_injected(self):
-        got = note_said([], "我猫今天吐了，带去医院看了一下", 1000.0)
-        self.assertEqual(recall_lines(got, 1000.0 + 90 * 3600.0), [])
-
-    def test_unknown_timestamp_is_kept_not_treated_as_expired(self):
-        """老数据没有 at（或 at=0）是「时间未知」，不该被当成十二小时前的旧事丢掉。"""
-        body = "我猫今天吐了，带去医院看了一下"
-        self.assertEqual(
-            recall_lines([{"said": body, "at": 0}], 1e9), [f"TA之前说过「{body}」"]
-        )
-        self.assertEqual(recall_lines([{"said": body}], 1e9), [f"TA之前说过「{body}」"])
-
-    def test_recording_does_not_drop_entries_without_timestamp(self):
-        existing = [{"said": "我下周要搬家了，东西还没收", "at": 0}]
-        got = note_said(existing, "面试要考两小时的专业课", 4000.0)
-        self.assertEqual(len(got), 2, "时间未知的旧事不该被一次记账顺手删掉")
-        self.assertEqual(got[1]["at"], 0)
-
-    def test_on_message_records_and_injection_uses_it(self):
-        import asyncio
-        import tempfile
-        from pathlib import Path
-
-        async def go():
-            store = StateStore(Path(tempfile.mkdtemp()) / "state.json", lambda: 0.01)
-            store.load(TODAY, 28)
-            conf = cfg(inject_activity_context="low", timezone_city="北京")
-            core = HumanoidCoreInstance(
-                role_id="bot1",
-                state_store=store,
-                config_provider=lambda: conf,
-                logger=RecordingLogger(),
-                stop_event=asyncio.Event(),
-                resolver=FakeContext(),
-                gateway=None,
-            )
-            core.on_message("42", "我明天要去面试了，有点紧张", umo="qq:FriendMessage:42")
-            self.assertTrue(core.mood.said("42"), "聊过的原话该被记下来")
-            text = core.build_injection("42", is_group=False)
-            self.assertIn("TA之前说过", text)
-            self.assertIn("我明天要去面试了", text)
-            self.assertEqual(store.data["roles"]["bot1"]["self"]["last_umo"], "qq:FriendMessage:42")
-            await asyncio.sleep(0)
-
-        asyncio.run(go())
-
-    def test_group_without_group_mood_records_nothing(self):
-        import asyncio
-        import tempfile
-        from pathlib import Path
-
-        async def go():
-            store = StateStore(Path(tempfile.mkdtemp()) / "state.json", lambda: 0.01)
-            store.load(TODAY, 28)
-            conf = cfg(mood_enabled_in_group=False, timezone_city="北京")
-            core = HumanoidCoreInstance(
-                role_id="bot1",
-                state_store=store,
-                config_provider=lambda: conf,
-                logger=RecordingLogger(),
-                stop_event=asyncio.Event(),
-                resolver=FakeContext(),
-                gateway=None,
-            )
-            core.on_message("42", "我明天要去面试了，有点紧张", is_group=True)
-            self.assertEqual(core.mood.said("42"), [])
-            await asyncio.sleep(0)
-
-        asyncio.run(go())
-
-    def test_prune_drops_the_memory_too(self):
-        import asyncio
-        import tempfile
-        from pathlib import Path
-
-        async def go():
-            path = Path(tempfile.mkdtemp()) / "state.json"
-            store = StateStore(path, lambda: 0.01)
-            store.load(TODAY, 28)
-            conf = cfg(mood_data_retention_days=7, timezone_city="北京")
-            core = HumanoidCoreInstance(
-                role_id="bot1",
-                state_store=store,
-                config_provider=lambda: conf,
-                logger=RecordingLogger(),
-                stop_event=asyncio.Event(),
-                resolver=FakeContext(),
-                gateway=None,
-            )
-            core.on_message("42", "面试的事谢谢关心啦")
-            self.assertTrue(core.mood.said("42"))
-            user = store.data["roles"]["bot1"]["users"]["42"]
-            user["last_interaction"] = core.mood._time() - 30 * 86400.0
-            self.assertGreater(core.mood.prune_expired(), 0)
-            self.assertEqual(core.mood.said("42"), [])
-            await asyncio.sleep(0)
-
-        asyncio.run(go())
-
-
 class EmotionLineTest(unittest.TestCase):
     """情绪该改变说话，而不是只贴一个标签词。"""
 
@@ -659,7 +519,8 @@ class ContractDayTest(unittest.TestCase):
         self.assertEqual(contract["day"]["doing"], "跟客户过方案")
         self.assertTrue(contract["day"]["done"])
         self.assertEqual(contract["persona"], "")
-        self.assertIn("user_said", contract["paths"])
+        self.assertIn("user_nickname", contract["paths"])
+        self.assertNotIn("user_said", contract["paths"])
 
     def test_contract_version_excludes_removed_form_policy(self):
         core = self.build_core()

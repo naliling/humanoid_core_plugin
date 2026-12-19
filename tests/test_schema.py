@@ -88,6 +88,11 @@ class SchemaTest(unittest.TestCase):
         ):
             self.assertIn(key, self.schema)
 
+    def test_field_count_is_pinned(self):
+        """字段数变化必须同步改这里（v4.5.0 删 master_memory_enable = 174）。"""
+        self.assertEqual(len(DEFAULTS.__dataclass_fields__), 174)
+        self.assertEqual(len(self.schema), 174)
+
     def test_retired_output_guard_options_are_ignored(self):
         legacy = {
             "injection_echo_guard_enabled": True,

@@ -156,7 +156,7 @@ def prune(items: Any, now: Any) -> list[dict[str, Any]]:
 
     **时间戳不可信的条目留着**：`until` 是 0 表示「不知道什么时候到期」，不是
     「已经过期」。拿 0 当过期会在状态文件被写坏一次之后静默清空整本账——
-    `recall.py:_fresh` 对同一个坑是同一个态度。`now` 本身不可信时干脆一条不动。
+    `now` 本身不可信时干脆一条不动。
     """
     entries = _as_list(items)
     now_v = _epoch(now)

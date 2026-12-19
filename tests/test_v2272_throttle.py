@@ -69,7 +69,7 @@ class DictionaryFixes(unittest.TestCase):
             d = M.local_delta(t)
             self.assertLessEqual(d.affection, 0.5, f"「{t}」不该被当夸奖：{d}")
 
-    def test_intimate_words_actually_register(self):
+    def test_affection_words_actually_register(self):
         """「抱抱」「亲亲」以前 ≈0，现在要走亲近通道。"""
         for t in ("抱抱", "亲亲", "贴贴", "想你了"):
             d = M.local_delta(t)
@@ -153,7 +153,7 @@ class ThrottleAndCap(unittest.TestCase):
 
 class InitialValueAndMigration(unittest.TestCase):
     def test_default_is_55(self):
-        # 3.1.0 起 35 → 55：35 落在 ccb 门槛（50）之下，新用户几天都够不着。
+        # 3.1.0 起 35 → 55：旧默认 35 低于现在的初始值 55。
         self.assertEqual(HumanoidConfig().mood_initial_affection, 55)
 
     def test_old_default_migrates(self):

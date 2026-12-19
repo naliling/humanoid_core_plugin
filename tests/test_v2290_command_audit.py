@@ -4,11 +4,9 @@
 
 指令是用户唯一摸得到的入口，而它有三处只在**真实会话**里才会断的地方：
 
-1. **注册名与代码对不上**：`@filter.command("亲密状态")` 注册了，但 `COMMAND_NAMES`
-   里漏了它——框架照样执行这条指令，可 `on_message` 会把它当聊天记账（涨好感、
-   把「亲密状态」写进「TA 说过的话」、扣精力与社交能量、还可能触\u53d1\u60c5绪分析调用）。
-   一条只读的状态指令因此**改状态**，而且事后没有任何线索。v2.28.9 之前
-   `/亲密状态` 就是这个状态。
+1. **注册名与代码对不上**：某条指令注册了，但 `COMMAND_NAMES` 里漏了它——框架
+   照样执行这条指令，可 `on_message` 会把它当聊天记账（涨好感、扣精力与社交能量）。
+   一条只读指令因此**改状态**，而且事后没有任何线索。
 2. **权限只写在文档里**：管理指令如果只有 docstring 说「管理员」，非管理员打进去
    照样执行。这里逐条验证「非管理员拿到的是拒绝，而不是执行结果」。
 3. **指令跑不完**：参数解析、配置关掉时的早退、异常路径，任何一处抛出来在群里就是
@@ -87,7 +85,7 @@ class CommandRegistrationTest(unittest.TestCase):
         top, grouped = _registered_from_source()
         # v3.1.10：10 → 9，`/查看昵称` 的顶层别名去掉，只留在「拟人」组里。
         # v3.1.46：新增 `/心事`（叙事心理层面板），9 → 10。
-        # v3.1.53：新增 `/成长`（成长档案面板），10 → 11；v4.4.0 删 `/亲密状态`，11 → 10。
+        # v3.1.53：新增 `/成长`（成长档案面板），10 → 11；v4.4.0 删旧状态指令，11 → 10。
         self.assertEqual(len(top), 10, f"顶层指令数变了：{sorted(top)}")
         # v2.28.11 多了 `/拟人 时间 城市`（设置她的城市），12 → 13。
         # v3.1.44 多了 `/拟人 角色`（看各身份档案，issue #11 第 4 条），13 → 14。
@@ -98,8 +96,7 @@ class CommandRegistrationTest(unittest.TestCase):
     def test_command_names_cover_every_registered_command(self):
         """`COMMAND_NAMES` 是「这条消息是不是指令」的唯一判据，漏一条就少一条。
 
-        `亲密状态` 就漏过：它被当成聊天记账，一条只读状态指令因此改了好感、
-        扣了精力、还把「亲密状态」写进了「TA 说过的话」。
+        早期旧指令就漏过：它被当成聊天记账，一条只读指令因此改了好感、扣了精力。
         """
         top, _grouped = _registered_from_source()
         self.assertEqual(
@@ -234,8 +231,6 @@ class ContractCapabilityTest(unittest.TestCase):
         "outfit": ("outfit",),
         # v4.0.0：日程成色（来源 llm/template、闸门计数、够不够格当由头）。
         "schedule": ("schedule",),
-        # v4.1.0：亲密功能开关与门槛（enabled / 四个门槛 / scene_idle_minutes）。
-        "ccb": ("ccb",),
         # v4.3.0：角色级自我认知（stable / goal / focus）。
         "self_view": ("self_view",),
     }

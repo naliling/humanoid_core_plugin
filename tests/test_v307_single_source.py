@@ -369,21 +369,6 @@ class SingleSourceGateTest(unittest.TestCase):
             "link.night_window 必须委托 state_snapshot.night()，不许自己实现：\n" + body,
         )
 
-    def test_ccb_libido_thresholds_defined_only_in_ccb(self):
-        """R1：亲近欲门槛数字只有 ccb.py 一处写死，别处必须 import。"""
-        pattern = re.compile(r"^\s*CCB_LIBIDO_(?:MIN|RISE)\s*=")
-        bad = []
-        for rel, path in _iter_source_files():
-            for lineno, text in enumerate(_lines(path), 1):
-                if pattern.match(text) and rel != "humanoid/ccb.py":
-                    bad.append("%s:%d: %s" % (rel, lineno, text.strip()))
-        self.assertEqual(
-            bad,
-            [],
-            "CCB_LIBIDO_MIN / CCB_LIBIDO_RISE 只允许在 humanoid/ccb.py 定义",
-        )
-
-
 class ForbiddenPatternGateTest(unittest.TestCase):
     """B. 禁用模式：注入给模型的文案里不许有祈使句、体检单读数、双标点。"""
 
@@ -392,15 +377,13 @@ class ForbiddenPatternGateTest(unittest.TestCase):
         "humanoid/wording.py",
         "humanoid/data/mood_map.py",
         "humanoid/traits.py",
-        "humanoid/ccb.py",
     )
     _IMPERATIVE = ("请", "应该", "记得", "务必")
     _RATE = re.compile(r"\d+\s*%|/\s*(?:100|50)\b|100\s*%")
     _DOUBLE = ("。。", "，，")
 
-    # 面板/API 专用的读数：ccb.py 的 scene_status() 返回的 blockers 只经 api.py 进面板
-    # 与诊断（grep prompt_builder 里没有 blockers），按 lead「面板/API/日志不改」口径不算注入文案。
-    _PANEL_ONLY_FUNCS = {("humanoid/ccb.py", "scene_status")}
+    # 面板/API 专用的读数不进注入文案；当前没有豁免项。
+    _PANEL_ONLY_FUNCS = set()
 
     def _injection_literals(self):
         for rel in self._INJECTION_FILES:

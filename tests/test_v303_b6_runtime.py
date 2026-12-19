@@ -6,7 +6,7 @@
   一次失败就把闸门推进到新值，接下来 `CONTRACT_MAX_AGE_SECONDS` 内直接返回盘上的
   旧契约，既不重试也不再告警（审核 core F4）。
 * `memory_link.last_error()` 只写不清：一次超时之后 /拟人 诊断 永远显示那条陈年故障，
-  而桥接早就恢复了（审核 M1）。
+  而桥接早就恢复了（审核 M1）。v5.2.0 起只剩写回，按写回结果验证。
 * 生活事件写回用「内容」当幂等键：同一个名字的过程第二次结束，键一模一样，
   被记忆插件当成重放丢掉，于是「这件事再发生一次」永远写不进记忆库（审核 契约 14）。
 """
@@ -72,27 +72,12 @@ class CurrentFailureTest(unittest.IsolatedAsyncioTestCase):
         memory_link.clear_cache()
         memory_link._LAST_ERROR = ""
 
-    async def test_a_successful_read_clears_the_stale_failure(self):
-        memory_link._LAST_ERROR = "timeout: compose_context() 超过 0.5s 未返回"
-
-        class _Bridge:
-            async def compose_context(self, **_kw):
-                return "团子"
-
-        text = await memory_link.fetch_memory_text(_Bridge(), "umo", "u1", query="猫")
-        self.assertEqual(text, "团子")
-        self.assertEqual(
-            memory_link.last_error(),
-            "",
-            "桥接已经通了，诊断里还挂着陈年故障",
-        )
-
     async def test_a_successful_write_clears_the_stale_failure(self):
         memory_link._LAST_ERROR = "exception: 对面炸了"
 
         class _Bridge:
             async def record_external_memory(self, **_kw):
-                return True
+                return {"ok": True, "state": "stored"}
 
         self.assertTrue(await memory_link.write_life_event(_Bridge(), "u1", "甲", umo="umo"))
         self.assertEqual(memory_link.last_error(), "")
@@ -102,16 +87,16 @@ class CurrentFailureTest(unittest.IsolatedAsyncioTestCase):
             def __init__(self):
                 self.calls = 0
 
-            async def compose_context(self, **_kw):
+            async def record_external_memory(self, **_kw):
                 self.calls += 1
                 if self.calls == 1:
-                    return "团子"
+                    return {"ok": True, "state": "stored"}
                 raise RuntimeError("又坏了")
 
         bridge = _Flaky()
-        await memory_link.fetch_memory_text(bridge, "umo", "u1", query="a")
+        self.assertTrue(await memory_link.write_life_event(bridge, "u1", "甲", umo="umo"))
         self.assertEqual(memory_link.last_error(), "")
-        await memory_link.fetch_memory_text(bridge, "umo", "u1", query="b")
+        self.assertFalse(await memory_link.write_life_event(bridge, "u1", "乙", umo="umo"))
         self.assertIn("exception", memory_link.last_error())
 
 
@@ -124,6 +109,7 @@ class LifeEventKeyTest(unittest.IsolatedAsyncioTestCase):
 
         async def record_external_memory(self, **kw):
             self.calls.append(kw)
+            return {"ok": True, "state": "stored"}
 
     async def test_two_occurrences_of_the_same_event_get_different_keys(self):
         first, second = self._Recorder(), self._Recorder()

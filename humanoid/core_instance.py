@@ -1178,10 +1178,6 @@ class HumanoidCoreInstance:
                     "text": text[:120],
                     "timestamp": now,
                 })
-                # 记住 TA 说过什么：注入里一句「TA之前说过『我猫今天吐了』」就能让她像个
-                # 一直在听的人，而不是每条都重新认识你。本地采样，零额外调用。
-                if self._mood_tracks(user_id, is_group):
-                    self.mood.note_said(user_id, text, now)
                 # v4.3.16：关系画像与情绪动力学（本地信号判定，不额外调模型）。
                 try:
                     relationships.note_message(self._scope, user_id, text, now)

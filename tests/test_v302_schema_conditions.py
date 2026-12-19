@@ -8,7 +8,7 @@ for(const[M,P]of Object.entries(T.condition))if(I(i.iterable,M)!==P)return!1;ret
 
 所以 `condition` 写错一个字，结果不是「多显示一项」，而是**那一项永久消失**
 （用户再也改不到它）。这里钉住三条：
-1. 每个 `ccb_*` 都必须挂在 `ccb` 主开关下；
+1. 每个二级开关都必须挂在对应的主开关下；
 2. 条件里引用的键必须真实存在，且比较值的类型与该项默认值一致
    （`!==` 比较下 `true` 与 `"true"` 不相等，写错类型等于永久隐藏）；
 3. 条件键不能成环，也不能把主开关自己藏起来。
@@ -26,7 +26,6 @@ SCHEMA_PATH = Path(__file__).resolve().parent.parent / "_conf_schema.json"
 # （`mood_use_llm_for_delta` / `mood_log_enabled` / `cooling_enabled` 不在这里：
 #  它们是「情绪」组里的二级开关，跟着 mood_enabled 隐藏是对的。）
 MASTER_SWITCHES = (
-    "ccb",
     "mood_enabled",
     "use_llm_schedule",
     "weather_enabled",
@@ -42,8 +41,6 @@ MASTER_SWITCHES = (
 
 # 开关打开才有意义的子项：主开关关着时这些项在面板上不该出现。
 FOLLOWERS = {
-    "ccb_affection_min": "ccb",
-    "ccb_allowed_users": "ccb",
     "mood_sensitivity": "mood_enabled",
     "mood_initial_affection": "mood_enabled",
     "cooling_minutes": "cooling_enabled",

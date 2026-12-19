@@ -1,8 +1,4 @@
-"""无 ccb 依赖的测试 helper（从原 v2287 ccb 测试抽出，去掉场景状态写入）。
-
-只保留构造 Core / 情绪档案 / 状态桶的公共部分；原先写 ccb_* 状态键的辅助函数
-（_ready / _in_scene）本版本不再有对应状态机，因此不提供。
-"""
+"""测试 helper：构造 Core / 情绪档案 / 状态桶的公共部分，不写任何场景状态键。"""
 from __future__ import annotations
 
 import asyncio
@@ -25,13 +21,10 @@ FEMALE = "你是小满，24岁。她说话很短，喜欢安静。"
 MALE = "你是阿明，26岁男设计师。他说话很直接。"
 
 
-def _core(ccb_on: bool = True, persona: str = FEMALE, **extra) -> HumanoidCoreInstance:
-    """构造一个冻结在 2026-09-26 23:00（北京）的 Core。
-
-    ccb_on/extra 仅为兼容旧测试签名保留，ccb 键不再参与配置。
-    """
+def _core(persona: str = FEMALE, **extra) -> HumanoidCoreInstance:
+    """构造一个冻结在 2026-09-26 23:00（北京）的 Core。"""
     raw = {"timezone_city": "北京"}
-    raw.update({k: v for k, v in extra.items() if not k.startswith("ccb")})
+    raw.update(extra)
     conf = HumanoidConfig.from_raw(raw)
     st = StateStore(Path(tempfile.mkdtemp()) / "s.json", 0.01)
     st.load("2026-09-26", 28)

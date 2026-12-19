@@ -260,7 +260,7 @@ body.hc-hidden *,body.hc-hidden *::before,body.hc-hidden *::after{animation-play
       <button data-tab="mind"><i>◔</i><span>心事</span></button>
   <button data-tab="self"><i>✦</i><span>自我</span></button>
   <button data-tab="goals"><i>◎</i><span>目标</span></button>
-  <button data-tab="memory"><i>❖</i><span>记忆</span></button>
+  <button data-tab="expression"><i>✎</i><span>表达</span></button>
       <button data-tab="free"><i>◇</i><span>自由台</span></button>
   <button data-tab="roles"><i>◈</i><span>角色</span></button>
   <button data-tab="relations"><i>❍</i><span>关系</span></button>
@@ -294,7 +294,7 @@ body.hc-hidden *,body.hc-hidden *::before,body.hc-hidden *::after{animation-play
       <section data-page="mind" class="page" hidden></section>
   <section data-page="self" class="page" hidden></section>
   <section data-page="goals" class="page" hidden></section>
-  <section data-page="memory" class="page" hidden></section>
+  <section data-page="expression" class="page" hidden></section>
       <section data-page="free" class="page" hidden></section>
   <section data-page="roles" class="page" hidden></section>
  <section data-page="relations" class="page" hidden></section>
@@ -310,14 +310,14 @@ body.hc-hidden *,body.hc-hidden *::before,body.hc-hidden *::after{animation-play
 const bridge = window.AstrBotPluginView || window.AstrBotPluginPage || null;
 const $ = (sel, root) => (root || document).querySelector(sel);
 const $$ = (sel, root) => Array.prototype.slice.call((root || document).querySelectorAll(sel));
-const TABS = { now: "此刻", day: "一天", mind: "心事", self: "自我", goals: "目标", memory: "记忆", free: "自由台", roles: "角色", relations: "关系", settings: "设置", diag: "诊断" };
+const TABS = { now: "此刻", day: "一天", mind: "心事", self: "自我", goals: "目标", expression: "表达", free: "自由台", roles: "角色", relations: "关系", settings: "设置", diag: "诊断" };
 const SUBS = {
   now: "她现在的身体、心情与手上开着的事",
   day: "今天从早到晚，她过到哪一段了",
   mind: "她心里憋着的那几句，和向谁憋着",
   self: "她对自己的认知",
   goals: "她自己立的目标与推进到哪一步（只读）",
-  memory: "她记得的事与做过的判断（只读）",
+  expression: "群黑话与表达偏好：可增删改，采用后生效",
   roles: "接入哪个号、预置号、旧数据桶",
   relations: "谁跟她走到哪一步：好感、回合、最后说话",
   free: "直接改数字：好感、精力、情绪、记事、冻结",
@@ -328,7 +328,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem("hcpanel:" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem("hcpanel:" + k, JSON.stringify(v)); } catch (e) {} },
 };
-const state = { role: "", user: "", boot: null, bootError: "", snap: null, settings: null, diag: null, self: null, goals: null, memory: null, roles: null, relations: null, page: "now" };
+const state = { role: "", user: "", boot: null, bootError: "", snap: null, settings: null, diag: null, self: null, goals: null, expression: null, roles: null, relations: null, page: "now" };
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 
 function toast(msg, kind) {
@@ -490,7 +490,7 @@ async function refresh() {
   if (!state.role) return renderEmptyState();
   if (state.page === "self") return renderSelf(true);
   if (state.page === "goals") return renderGoals(true);
-  if (state.page === "memory") return renderMemory(true);
+  if (state.page === "expression") return renderExpression(true);
   if (state.page === "relations") return renderRelations(true);
   const sub = $("#pageSub");
   if (sub) sub.textContent = "拉取中…";
@@ -520,7 +520,7 @@ function setTab(tab) {
   else if (tab === "roles") renderRoles(true);
   else if (tab === "self") renderSelf(true);
   else if (tab === "goals") renderGoals(true);
-  else if (tab === "memory") renderMemory(true);
+  else if (tab === "expression") renderExpression(true);
   else if (tab === "relations") renderRelations(true);
   else if (tab === "free") { if (state.snap) renderFree(); else refresh(); }
   else { if (state.snap) renderCurrent(); else refresh(); }
@@ -549,7 +549,7 @@ const EMPTY_HINT = {
   free: "自由台是往角色身上写值的地方：好感、精力、情绪、记事、日程。没有实例就无处可写。",
   self: "自我模型跟着角色实例一起起来；她没有实例就没有认知条目。",
   goals: "目标是她自己在聊天里立起来的，没有实例就没有目标。",
-  memory: "经历与决策跟着实例走，没有实例就还没有记忆。",
+  expression: "群黑话与表达偏好跟着角色实例走；没有实例就没有可编辑的词库。",
   roles: "这一页不依赖角色实例：可以在这里当场把号接进来。",
 };
 
@@ -985,6 +985,7 @@ $("#roleSel").addEventListener("change", function (e) {
   state.role = e.target.value;
   store.set("role", state.role);
   const chip = $("#chipRole"); if (chip) chip.textContent = state.role ? "角色已选" : "无角色";
+  state.expression = null;
   refresh();
 });
 $("#userInput").addEventListener("change", function (e) {
@@ -1235,32 +1236,6 @@ $("#scroll").addEventListener("click", async function (e) {
     renderGoals();
     return;
   }
-  if (act === "mem_page") {
-    const mq = state.memQuery || (state.memQuery = { q: "", offset: 0 });
-    if (btn.dataset.op === "prev") mq.offset = Math.max(0, (mq.offset || 0) - 30);
-    else mq.offset = (mq.offset || 0) + 30;
-    state.memory = null;
-    await renderMemory(true);
-    return;
-  }
-  if (act === "mem_kind") {
-    const mq = state.memQuery || (state.memQuery = { q: "", offset: 0 });
-    const sel = $("#memKind");
-    mq.kind = sel ? sel.value : "";
-    mq.offset = 0;
-    state.memory = null;
-    await renderMemory(true);
-    return;
-  }
-  if (act === "mem_search") {
-    const mq = state.memQuery || (state.memQuery = { q: "", offset: 0 });
-    const box = $("#memQ");
-    mq.q = box ? box.value.trim() : "";
-    mq.offset = 0;
-    state.memory = null;
-    await renderMemory(true);
-    return;
-  }
   if (await handleNewAct(act, btn)) return;
   if (act === "body") {
     const values = {};
@@ -1302,7 +1277,7 @@ $("#scroll").addEventListener("click", async function (e) {
     if (res) refresh();
   }
 });
-/* ── 新增页：角色 / 自我 / 目标 / 记忆 ─────────────────────────────── */
+/* ── 新增页：角色 / 自我 / 目标 / 表达 ─────────────────────────────── */
 function rowKV(k, v) {
   return "<div class=\"kv\"><span>" + esc(k) + "</span><span>" + esc(v == null || v === "" ? "—" : v) + "</span></div>";
 }
@@ -1475,64 +1450,137 @@ async function renderGoals(force) {
     (paused.length ? "<div class=\"grid two\" style=\"margin-top:12px\">" + paused.map(goalCard).join("") + "</div>" : "");
 }
 
-/* 记忆页：经历与决策，只读 */
-async function renderMemory(force) {
-  const page = $("[data-page=\"memory\"]");
+/* 表达页：群黑话与表达偏好，可在面板里增删改 */
+async function renderExpression(force) {
+  const page = $("[data-page=\"expression\"]");
   if (!page) return;
   const sub = $("#pageSub");
-  if (sub) sub.textContent = "她记得的事与她做过的判断（只读）";
-  const mq = state.memQuery || (state.memQuery = { q: "", offset: 0, kind: "" });
-  const query = q(state.role, "")
-    + "&q=" + encodeURIComponent(mq.q || "")
-    + "&kind=" + encodeURIComponent(mq.kind || "")
-    + "&offset=" + (mq.offset || 0)
-    + "&limit=30";
-  if (!state.memory || force) {
+  if (sub) sub.textContent = "群黑话与表达偏好（可增删改）";
+  if (!state.expression || force) {
     page.innerHTML = "<div class=\"skel\"></div>";
-    try { state.memory = await call("memory" + query); }
+    try { state.expression = await call("expression" + q(state.role, state.user)); }
     catch (e) { page.innerHTML = "<div class=\"empty\">" + esc(e.message) + "</div>"; return; }
   }
-  const d = state.memory || {};
+  const d = state.expression || {};
   if (d.available === false) {
-    page.innerHTML = "<div class=\"empty\">" + esc(d.reason || "记忆层还没启动") + "</div>";
+    page.innerHTML = "<div class=\"empty\">" + esc(d.reason || "表达页还没启动") + "</div>";
     return;
   }
-  const exp = d.experience || {};
-  const expRows = exp.available === false ? "<div class=\"hint\">" + esc(exp.reason || "读不到") + "</div>"
-    : (exp.items || []).length
-      ? exp.items.map(function (x) {
-          return "<div class=\"tl\"><div class=\"t\">" + esc(x.at || "—") + " · " + esc(x.kind) + (x.who ? " · " + esc(x.who) : "") + "</div><div class=\"d\">" + esc(x.what) + "</div></div>";
-        }).join("")
-      : "<div class=\"hint\">还没有记下什么。</div>";
-  const dec = d.decisions || {};
-  const decRows = dec.available === false ? "<div class=\"hint\">" + esc(dec.reason || "读不到") + "</div>" : [
-    (dec.pending || []).length ? "<div class=\"hint\">还没结算的</div>" + dec.pending.map(function (x) {
-      return "<div class=\"feed\"><li>" + esc(x.context || "") + "<div class=\"meta\">" + esc(x.kind) + " · " + esc(x.at || "") + (x.chosen ? " · 选了：" + esc(x.chosen) : "") + "</div></li></div>";
-    }).join("") : "",
-    (dec.items || []).length ? "<div class=\"hint\" style=\"margin-top:10px\">最近的判断</div>" + dec.items.map(function (x) {
-      return "<div class=\"tl\"><div class=\"t\">" + esc(x.at || "—") + " · " + esc(x.kind) + (x.settled ? " · 已结算" : " · 未结算") + "</div><div class=\"d\">" + esc(x.context || "") + "</div>" + (x.chosen ? "<div class=\"hint\">选了：" + esc(x.chosen) + "</div>" : "") + (x.outcome ? "<div class=\"hint\">结果：" + esc(x.outcome) + "</div>" : "") + "</div>";
-    }).join("") : "",
-  ].join("");
-  const expFrom = (exp.shown ? (exp.offset || 0) + 1 : 0);
-  const expTo = (exp.offset || 0) + (exp.shown || 0);
-  const memBar = "<div class=\"toolbar\">"
-    + "<input id=\"memQ\" type=\"text\" placeholder=\"搜经历里的人和事\" value=\"" + esc(mq.q || "") + "\">"
-    + "<button class=\"btn ghost\" data-act=\"mem_search\">搜</button>"
-    + "<select id=\"memKind\" data-act=\"mem_kind\">"
-    + "<option value=\"\">全部类型</option>"
-    + (exp.kinds || []).map(function (k) {
-        return "<option value=\"" + esc(k) + "\"" + ((mq.kind || "") === k ? " selected" : "") + ">" + esc(k) + "</option>";
-      }).join("")
-    + "</select>"
-    + "<button class=\"btn ghost\" data-act=\"mem_page\" data-op=\"prev\"" + ((exp.offset || 0) > 0 ? "" : " disabled") + ">上一页</button>"
-    + "<button class=\"btn ghost\" data-act=\"mem_page\" data-op=\"next\"" + (exp.has_more ? "" : " disabled") + ">下一页</button>"
-    + "<span class=\"hint\">第 " + expFrom + "–" + expTo + " 条"
-    + (exp.matched === undefined ? "" : "，匹配 " + fmtNum(exp.matched)) + " / 共 " + (exp.count == null ? "—" : fmtNum(exp.count)) + " 条</span>"
+  const j = d.jargon || {};
+  let jargonHtml = "";
+  if (j.available === false) {
+    jargonHtml = "<div class=\"hint\">" + esc(j.reason || "读不到") + "</div>";
+  } else {
+    const add = "<div class=\"toolbar\">"
+      + "<input id=\"exprJargonTerm\" placeholder=\"新词，例如 awsl\" style=\"width:140px\">"
+      + "<input id=\"exprJargonMeaning\" placeholder=\"含义（不超过120字）\" style=\"flex:1\">"
+      + "<button class=\"btn primary\" data-act=\"expr_jargon_add\">添加</button></div>";
+    const terms = (j.terms || []).map(function (row) {
+      const term = String(row.term || "");
+      return "<div class=\"relrow\"><div class=\"who\" style=\"flex:1\">"
+        + "<div class=\"toolbar\" style=\"margin:0\">"
+        + "<input data-expr=\"term\" value=\"" + esc(term) + "\" style=\"width:120px\" title=\"词\">"
+        + "<input data-expr=\"meaning\" value=\"" + esc(row.meaning || "") + "\" style=\"flex:1\" title=\"含义\">"
+        + "</div>"
+        + "<span>出现 " + fmtNum(row.count) + " 次 · " + fmtNum(row.users) + " 人 · " + esc(row.source === "manual" ? "手动" : "学习") + "</span>"
+        + "</div><div class=\"ops\">"
+        + "<button class=\"btn primary\" data-act=\"expr_jargon_update\" data-term=\"" + esc(term) + "\">保存</button>"
+        + "<button class=\"btn\" data-act=\"expr_jargon_remove\" data-term=\"" + esc(term) + "\">删除</button>"
+        + "</div></div>";
+    }).join("") || "<div class=\"hint\">还没有词条。可以在上面手动加，或让群里聊出来。</div>";
+    const queued = (j.queued || []).map(function (row) {
+      return "<div class=\"relrow\"><div class=\"who\"><b>" + esc(row.term) + "</b>"
+        + "<span>出现 " + fmtNum(row.count) + " 次 · " + fmtNum(row.users) + " 人，等模型释义</span></div>"
+        + "<div class=\"ops\"><button class=\"btn\" data-act=\"expr_jargon_remove\" data-term=\"" + esc(row.term) + "\">忽略</button></div></div>";
+    }).join("");
+    const cands = (j.candidates || []).map(function (row) {
+      return esc(row.term) + "（" + fmtNum(row.count) + " 次/" + fmtNum(row.users) + " 人）";
+    }).join("、");
+    const qn = (j.queued || []).length;
+    jargonHtml = add
+      + "<div class=\"hint\">注入时只解释当前消息里出现的词，不把整本词库塞进提示词。</div>"
+      + terms
+      + (queued ? "<div class=\"hint\" style=\"margin-top:10px\">待释义队列（" + qn + "）</div>" + queued : "<div class=\"hint\" style=\"margin-top:10px\">待释义队列：空</div>")
+      + (cands ? "<div class=\"hint\">正在观察的候选：" + cands + "</div>" : "");
+  }
+  const s = d.style || {};
+  let styleHtml = "";
+  if (s.available === false) {
+    styleHtml = "<div class=\"hint\">" + esc(s.reason || "读不到") + "</div>";
+  } else {
+    const userNote = state.user ? ("新增归属：" + state.user) : "先在右上角填用户 ID，才能新增";
+    const add = "<div class=\"toolbar\">"
+      + "<input id=\"exprStyleText\" placeholder=\"表达偏好，例如：别老说晚安\" style=\"flex:1\">"
+      + "<button class=\"btn primary\" data-act=\"expr_style_add\">新增</button></div>"
+      + "<div class=\"hint\">" + esc(userNote) + "。只有「生效中」的偏好会进上下文。</div>";
+    const items = (s.items || []).map(function (row) {
+      const active = row.status === "active";
+      return "<div class=\"relrow\"><div class=\"who\" style=\"flex:1\">"
+        + "<div class=\"toolbar\" style=\"margin:0\">"
+        + "<input data-expr=\"text\" value=\"" + esc(row.text || "") + "\" style=\"flex:1\">"
+        + "</div>"
+        + "<span>" + (active ? "生效中" : "待采用") + " · 用户 " + esc(row.user_id || "—") + " · 编号 " + esc(row.id || "") + "</span>"
+        + "</div><div class=\"ops\">"
+        + (active ? "" : "<button class=\"btn primary\" data-act=\"expr_style_approve\" data-id=\"" + esc(row.id) + "\">采用</button>")
+        + "<button class=\"btn\" data-act=\"expr_style_update\" data-id=\"" + esc(row.id) + "\">保存</button>"
+        + "<button class=\"btn\" data-act=\"expr_style_retire\" data-id=\"" + esc(row.id) + "\">撤回</button>"
+        + "</div></div>";
+    }).join("") || "<div class=\"hint\">还没有表达偏好。</div>";
+    styleHtml = add + items;
+  }
+  page.innerHTML = "<div class=\"grid two\">"
+    + card("群黑话（" + ((j.terms || []).length) + " 条）", jargonHtml, "只在群聊收集候选，达到门槛请模型释义；也可以在这里手动增删改。")
+    + card("表达偏好（" + ((s.items || []).length) + " 条）", styleHtml, "只认本人明确的表达纠正，新学到的先待采用；面板新增的直接生效。")
     + "</div>";
-  page.innerHTML = "<div class=\"grid two\">" +
-    card("经历（" + (exp.count == null ? "—" : exp.count) + " 条）", memBar + expRows, "她记住的「发生了什么」，由模型自己写；搜的是全量经历，不只是这一页") +
-    card("决策", decRows, "她做过的判断与结果，只读——手动加就是替她思考") +
-    "</div>";
+}
+
+async function expressionSet(body, okMsg) {
+  if (!state.role) { toast("先选一个角色", "bad"); return; }
+  body.role_id = state.role;
+  if (!body.user_id && state.user) body.user_id = state.user;
+  try {
+    const res = await call("expression/set", body);
+    state.expression = res && res.expression ? res.expression : null;
+    toast(okMsg || (res && res.message) || "已保存", "ok");
+    await renderExpression(!state.expression);
+  } catch (e) { toast(e.message, "bad"); }
+}
+
+async function handleExpressionAct(act, btn) {
+  const row = btn.closest(".relrow");
+  if (act === "expr_jargon_add") {
+    const termEl = $("#exprJargonTerm");
+    const meanEl = $("#exprJargonMeaning");
+    const term = termEl ? termEl.value.trim() : "";
+    const meaning = meanEl ? meanEl.value.trim() : "";
+    if (!term || !meaning) { toast("词和含义都要填", "bad"); return; }
+    await expressionSet({ action: "jargon_add", term: term, meaning: meaning }, "已添加");
+  } else if (act === "expr_jargon_update") {
+    const oldTerm = btn.dataset.term || "";
+    const termEl = row ? row.querySelector("input[data-expr=term]") : null;
+    const meanEl = row ? row.querySelector("input[data-expr=meaning]") : null;
+    const term = termEl ? termEl.value.trim() : oldTerm;
+    const meaning = meanEl ? meanEl.value.trim() : "";
+    if (!term || !meaning) { toast("词和含义都要填", "bad"); return; }
+    await expressionSet({ action: "jargon_update", term: oldTerm, new_term: term, meaning: meaning }, "已保存");
+  } else if (act === "expr_jargon_remove") {
+    await expressionSet({ action: "jargon_remove", term: btn.dataset.term || "" }, "已删除");
+  } else if (act === "expr_style_add") {
+    if (!state.user) { toast("先在右上角填用户 ID", "bad"); return; }
+    const el = $("#exprStyleText");
+    const text = el ? el.value.trim() : "";
+    if (!text) { toast("先写要加的偏好", "bad"); return; }
+    await expressionSet({ action: "style_add", user_id: state.user, text: text }, "已新增");
+  } else if (act === "expr_style_update") {
+    const el = row ? row.querySelector("input[data-expr=text]") : null;
+    const text = el ? el.value.trim() : "";
+    if (!text) { toast("文本不能为空", "bad"); return; }
+    await expressionSet({ action: "style_update", id: btn.dataset.id || "", text: text }, "已保存");
+  } else if (act === "expr_style_approve") {
+    await expressionSet({ action: "style_approve", id: btn.dataset.id || "" }, "已采用");
+  } else if (act === "expr_style_retire") {
+    await expressionSet({ action: "style_retire", id: btn.dataset.id || "" }, "已撤回");
+  }
 }
 
 /* 「此刻」页补的两块：她自己的状态、主动机会与材料 */
@@ -1658,6 +1706,7 @@ async function exportAll() {
 }
 
 async function handleNewAct(act, btn) {
+  if (String(act).indexOf("expr_") === 0) { await handleExpressionAct(act, btn); return true; }
   if (act === "attach") { await apiAttach(); return true; }
   if (act === "weather") {
     try {
@@ -1727,7 +1776,7 @@ async function handleNewAct(act, btn) {
     state.snap = null;
     state.self = null;
     state.goals = null;
-    state.memory = null;
+    state.expression = null;
     state.relations = null;
     toast("面板切到 " + rid, "ok");
     await refresh();
@@ -2138,7 +2187,7 @@ async function renderDiag() {
     ].join("");
     parts.push(card("八、注意力", attBody, "这一段只读；没有数值就是这一轮还没算"));
   }
-  parts.push(card("九、导出", "<div class='row'><div class='lbl'><b>全量 JSON</b><span class='hint'>状态 + 自我 + 目标 + 经历 + 决策 + 日程 + 设置，一次打包下载</span></div><div class='ctl'><button class='btn primary' data-act='export'>下载</button></div></div>", "导出的是一份真数据，可以直接备份或拿去分析"));
+  parts.push(card("九、导出", "<div class='row'><div class='lbl'><b>全量 JSON</b><span class='hint'>状态 + 自我 + 目标 + 表达 + 日程 + 设置，一次打包下载</span></div><div class='ctl'><button class='btn primary' data-act='export'>下载</button></div></div>", "导出的是一份真数据，可以直接备份或拿去分析"));
 
   if (data.text) parts.push(card("完整诊断报告", preBox(data.text), "跟 /拟人 诊断 是同一份"));
   page.innerHTML = "<div class='grid'>" + parts.join("") + "</div>";
@@ -2172,19 +2221,11 @@ $("#scroll").addEventListener("change", function (e) {
     renderRelations(true);
     return;
   }
-  if (sel.id === "memKind") {
-    const mq = state.memQuery || (state.memQuery = { q: "", offset: 0, kind: "" });
-    mq.kind = sel.value;
-    mq.offset = 0;
-    state.memory = null;
-    renderMemory(true);
-  }
 });
 $("#scroll").addEventListener("keydown", function (e) {
   const t = e.target;
   if (!t || e.key !== "Enter") return;
   if (t.id === "relQ") { const b = $("button[data-act=rel_search]"); if (b) b.click(); }
-  else if (t.id === "memQ") { const b = $("button[data-act=mem_search]"); if (b) b.click(); }
   else if (t.id === "goalQ") { const b = $("button[data-act=goal_search]"); if (b) b.click(); }
 });
 

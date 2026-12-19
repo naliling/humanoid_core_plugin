@@ -6,8 +6,7 @@
 说到第八遍就是台词。
 
 这里钉住两件事：
-  · 同一句普通情绪话在窗口内不重复注入；
-  · ccb 那句（场景实时状态）不受去重影响，不然场景里会突然没声音。
+  · 同一句普通情绪话在窗口内不重复注入。
 """
 import asyncio
 import tempfile
@@ -26,7 +25,7 @@ FEMALE = "你是小满，24岁。她说话很短，喜欢安静。"
 
 class _Base(unittest.TestCase):
     def _core(self, raw=None):
-        conf = HumanoidConfig.from_raw(raw or {"timezone_city": "北京", "ccb": False})
+        conf = HumanoidConfig.from_raw(raw or {"timezone_city": "北京"})
         st = StateStore(Path(tempfile.mkdtemp()) / "s.json", 0.01)
         st.load("2026-10-26", 28)
 

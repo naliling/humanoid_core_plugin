@@ -20,13 +20,11 @@ import unittest
 
 from humanoid import body_sense, prompt_builder
 
-from .ccb_free_helpers import _core as _ccb_core, _mood
 from .test_v306_injection_golden import (
     _asleep_body,
     _body,
     _cooling_body,
     _group_body,
-    _injection_bodies,
     _schedule_bodies,
     _short_sleep_body,
     _tier_body,
@@ -39,34 +37,6 @@ LEDGER_WORDS = (
 )
 #: 第三人称的三种残留形态。
 THIRD_PERSON = ("她", "他的", "她自己")
-
-
-def _scene_body() -> str:
-    """在场景里的一份成品（`_ccb_core` 带 ccb 开关与人设）。"""
-    core = _ccb_core()
-    _mood(core)
-    state = _in_scene(core, stage=2.0, satisfy=45.0)
-    state["ccb_activity_at"] = core.now_epoch() - 60.0
-    return core.build_injection("u1")
-
-
-def _aftercare_body() -> str:
-    """余韵窗里的一份成品。"""
-    core = _ccb_core()
-    _mood(core)
-    state = _in_scene(core, stage=2.0, satisfy=45.0)
-    state["ccb_stage"] = 0.0
-    state["ccb_aftercare_until"] = core.now_epoch() + 7000.0
-    return core.build_injection("u1")
-
-
-def _all_bodies() -> dict:
-    """所有成品正文：十种状态 × 场景两态 + 状态段。"""
-    out = dict(_injection_bodies())
-    out["s9_scene"] = _scene_body()
-    out["s10_aftercare"] = _aftercare_body()
-    out["s11_state_note"] = _schedule_bodies()[1]
-    return out
 
 
 class FirstPersonOnlyTest(unittest.TestCase):

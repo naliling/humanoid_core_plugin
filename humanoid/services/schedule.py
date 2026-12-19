@@ -3955,7 +3955,7 @@ class ScheduleService:
 
         removed = 0
         # 角色专属素材池（v3.1.40）：模型生成时没走词表，线上真写过
-        # 这类过于亲密的肢体句子。整条删掉，指纹重建时再补新的。
+        # 这类不合适的肢体句子。整条删掉，指纹重建时再补新的。
         stored_mats = self._scope.get_self(ROLE_MATERIALS_KEY, [])
         if isinstance(stored_mats, list):
             kept = []

@@ -124,7 +124,6 @@ def wrecked(moment: datetime, **conf):
     )
     core.energy._scope.update_self(energy=30.0)
     core.mood.set_nickname("42", "小鱼")
-    core.mood.note_said("42", "我明天上午要去面试，紧张", now=core.now_epoch() - 3600.0)
     core.mood._scope.set_user("42", "last_interaction", core.now_epoch() - 3 * 3600.0)
     return core
 

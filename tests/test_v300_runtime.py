@@ -4,7 +4,7 @@
 
 * P1-1  框架兼容能力探测：没有 astrbot.core.agent.message / mark_as_temp 时插件仍能
         加载，注入降级到 req.contexts / system_prompt 而不是静默丢失；
-* P1-6  跨插件记忆调用有超时（读 0.5s / 写 1s 上限），对面卡住不拖死回复；
+* P1-6  跨插件记忆写回有上限（写默认 8s、上限 10s），对面卡住不拖死回复；不读记忆；
 * P2-24 记忆桥接短 TTL 重解析：对面后加载/热重载能自愈；last_error 进 /拟人 诊断；
 * P1-B/P2-03 门面绑定插件实例代次；旧实例 terminate 不清新实例登记；
 * P1-C/P2-26 contract_enabled 与 soma_enabled 解耦；
@@ -314,42 +314,38 @@ class MemoryTimeoutTest(unittest.IsolatedAsyncioTestCase):
         memory_link.clear_cache()
         memory_link._LAST_ERROR = ""
 
-    async def test_compose_context_timeout_returns_empty_without_raising(self):
+    async def test_compose_context_is_never_called(self):
         bridge = _SlowBridge()
-        started = time.monotonic()
-        text = await memory_link.fetch_memory_text(
-            bridge, "aiocqhttp:private:1", "42", query="你好", timeout=0.05
+        self.assertFalse(
+            await memory_link.write_life_event(bridge, "42", "甲", umo="umo", timeout=0.05)
         )
-        elapsed = time.monotonic() - started
-        self.assertEqual(text, "")
-        self.assertLess(elapsed, 1.5, f"超时没有生效，等了 {elapsed:.2f}s")
-        self.assertEqual(bridge.read_calls, 1)
-        self.assertIn("timeout", memory_link.last_error())
-        self.assertIn("compose_context", memory_link.last_error())
-        self.assertEqual(memory_link._READ_CACHE, {}, "超时结果不能被缓存成「没有记忆」")
+        self.assertEqual(bridge.read_calls, 0, "本插件不再读取记忆，不该调用 compose_context")
+        self.assertEqual(bridge.write_calls, 1)
+        self.assertTrue(memory_link.last_error().startswith(memory_link.FAIL_TIMEOUT))
 
     async def test_record_external_memory_timeout_returns_without_raising(self):
         bridge = _SlowBridge()
         started = time.monotonic()
-        await memory_link.write_life_event(
+        wrote = await memory_link.write_life_event(
             bridge, "42", "她做完了写方案", umo="aiocqhttp:private:1", timeout=0.05
         )
         elapsed = time.monotonic() - started
+        self.assertFalse(wrote)
         self.assertLess(elapsed, 1.5, f"写回超时没有生效，等了 {elapsed:.2f}s")
         self.assertEqual(bridge.write_calls, 1)
         self.assertIn("timeout", memory_link.last_error())
+        self.assertIn("record_external_memory", memory_link.last_error())
 
     async def test_default_timeouts_are_bounded(self):
-        """默认值就带上限：0.5s / 1.0s，且调用方传再大也被夹到 2s。"""
-        self.assertEqual(memory_link.READ_TIMEOUT_SECONDS, 0.5)
-        self.assertEqual(memory_link.WRITE_TIMEOUT_SECONDS, 1.0)
-        self.assertEqual(memory_link._clamp_timeout(99.0, 0.5), memory_link.MAX_TIMEOUT_SECONDS)
-        self.assertEqual(memory_link._clamp_timeout(-1, 0.5), 0.5)
-        self.assertEqual(memory_link._clamp_timeout("坏值", 0.5), 0.5)
-        self.assertLessEqual(memory_link.MAX_TIMEOUT_SECONDS, 2.0)
+        """默认值就带上限：写 8s，且调用方传再大也被夹到 10s。"""
+        self.assertEqual(memory_link.WRITE_TIMEOUT_SECONDS, 8.0)
+        self.assertEqual(memory_link._clamp_timeout(99.0, 8.0), memory_link.MAX_TIMEOUT_SECONDS)
+        self.assertEqual(memory_link._clamp_timeout(-1, 8.0), 8.0)
+        self.assertEqual(memory_link._clamp_timeout("坏值", 8.0), 8.0)
+        self.assertEqual(memory_link.MAX_TIMEOUT_SECONDS, 10.0)
 
     async def test_plugin_injection_still_completes_when_the_bridge_hangs(self):
-        """整链路：记忆桥接卡 5s，注入钩子仍要在配置上限内完成并带上状态。"""
+        """整链路：记忆桥接卡 5s，本插件不再读记忆，注入钩子必须立刻完成并带上状态。"""
         if main_module is None:  # pragma: no cover
             self.skipTest(SKIP_REASON or "main.py 不可用")
         star, _tmp = _fresh_plugin({"memory_bridge_timeout_seconds": 0.2})
@@ -371,7 +367,8 @@ class MemoryTimeoutTest(unittest.IsolatedAsyncioTestCase):
 
         req, elapsed = await run()
         self.assertLess(elapsed, 2.0, f"记忆桥接卡住把注入拖了 {elapsed:.2f}s")
-        self.assertTrue(injected_text(req).strip(), "记忆超时不该让注入整块消失")
+        self.assertTrue(injected_text(req).strip(), "注入不该整块消失")
+        self.assertEqual(bridge.read_calls, 0, "本插件不读取记忆")
 
 
 # ────────────────────────── P2-24 桥接 TTL 自愈 ──────────────────────────
@@ -454,9 +451,9 @@ class MemoryLastErrorDiagnosticsTest(unittest.TestCase):
         memory_link._LAST_ERROR = ""
 
     def test_timeout_hint_is_visible_in_diagnostics(self):
-        memory_link._LAST_ERROR = "timeout: compose_context() 超过 0.5s 未返回"
+        memory_link._LAST_ERROR = "timeout: record_external_memory() 超过 8s 未返回"
         text = _memory_link_line()
-        self.assertIn("长期记忆联动", text)
+        self.assertIn("记忆插件写回", text)
         self.assertIn("超时", text)
         self.assertIn("不会卡住回复", text)
 

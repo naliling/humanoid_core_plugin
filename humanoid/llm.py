@@ -999,7 +999,12 @@ class CallGate:
             return
         self._warned[key] = now
         who = f"（{role_label}）" if role_label else ""
-        self._log.info(f"[humanoid_life] {purpose}{who} {verdict.describe()}，本次跳过")
+        line = f"[humanoid_life] {purpose}{who} {verdict.describe()}，本次跳过"
+        if purpose == PURPOSE_JARGON:
+            # 黑话学习是后台小任务，用量被每日预算挡住时不该在 INFO 里刷屏。
+            self._log.debug(line)
+            return
+        self._log.info(line)
 
     def snapshot(self, role_id: str = "") -> dict[str, Any]:
         """给 /拟人 诊断 用：让用户看得见钱花在哪儿、被什么挡住了。

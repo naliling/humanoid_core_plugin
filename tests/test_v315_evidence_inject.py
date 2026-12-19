@@ -307,14 +307,14 @@ class EvidenceWiringTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_opportunity_codes_do_not_crowd_out_skip_reasons(self) -> None:
         # 证据卡三码每轮都记一次：若参与跳过原因排名，它们会凭条数长期霸榜，把真正
-        # 让她不回话的原因（CCB 冷却之类）挤下去。这里钉住「默认榜里没有它们」。
+        # 让她不回话的原因挤下去。这里钉住「默认榜里没有它们」。
         self._use_facade(_FakeFacade())
         for _ in range(3):
             await self.star.inject_context(FakeEvent("今天怎么样"), FakeProviderRequest(""))
-        self.diag.note_reason("ccb_cooldown", "冷却中")
+        self.diag.note_reason("gate_cooldown", "冷却中")
 
         top_codes = [item["code"] for item in self.diag.reason_report()["top"]]
-        self.assertIn("ccb_cooldown", top_codes)
+        self.assertIn("gate_cooldown", top_codes)
         self.assertFalse(
             [code for code in top_codes if code.startswith("opportunity_")],
             "证据卡码不该出现在跳过原因榜里",

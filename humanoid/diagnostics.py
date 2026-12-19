@@ -134,7 +134,7 @@ def _loop_failure_lines(failed: dict[str, float] | None, now: float | None = Non
 
 
 def _memory_link_line() -> str:
-    """长期记忆桥接的状态行（v3.0.0，P2-24）。
+    """记忆插件写回桥接的状态行（v3.0.0，P2-24；现在只写不读）。
 
     `memory_link.last_error()` 以前定义了却全仓无消费方：桥接解析失败/超时/对面关了
     开关，用户在 /拟人 诊断 里一个字都看不到，只能去翻日志。这里把它摊开说，并给
@@ -149,7 +149,7 @@ def _memory_link_line() -> str:
         # 语义从「最近一次失败」改成「当前故障」）。所以「没有」不能写成「没有失败
         # 记录」——那会让人以为这里留着历史，实际恢复之后什么都看不到。
         return (
-            "- 长期记忆联动（memory_companion）：当前没有故障"
+            "- 记忆插件写回（memory_companion）：当前没有故障"
             "（没装 / 对面关了桥接时是静默降级，不报错；过去失败过但已恢复不会留痕）"
         )
     kind = error.split(":", 1)[0].strip()
@@ -159,8 +159,10 @@ def _memory_link_line() -> str:
         "exception": "调用对面时抛了异常",
         "timeout": "对面在限定时间内没返回——已按超时降级，不会卡住回复",
         "disabled": "对面装了但桥接开关关着（配置页「记忆插件协同 → 启用桥接 API」）",
+        "not_ready": "对面已安装但还没激活完成（启动时序，下一轮会再试）",
+        "rejected": "对面拒绝了这次写回（看 error_code）",
     }.get(kind, "未知类别")
-    return f"- 长期记忆联动（memory_companion）：最近一次失败 = {error}（{hint}）"
+    return f"- 记忆插件写回（memory_companion）：最近一次失败 = {error}（{hint}）"
 
 
 def _hhmm(hour_of_day: float) -> str:

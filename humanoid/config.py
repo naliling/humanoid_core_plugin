@@ -390,8 +390,6 @@ class HumanoidConfig:
     master_deny_claim: bool = True
     # 被问「你是谁的主人 / 我是谁」时如实回答。
     master_answer_question: bool = True
-    # 主人记忆：把关于主人的事存进状态，每轮按关键词最多贴 1 条。
-    master_memory_enable: bool = True
     # 称呼轮换：`master_alias_pool` 里按认识天数轮着来；关掉就一直用 title。
     master_alias_enable: bool = False
     master_alias_pool: tuple = ()
@@ -749,7 +747,6 @@ class HumanoidConfig:
             master_impersonation_guard=b("master_impersonation_guard"),
             master_deny_claim=b("master_deny_claim"),
             master_answer_question=b("master_answer_question"),
-            master_memory_enable=b("master_memory_enable"),
             master_alias_enable=b("master_alias_enable"),
             master_alias_pool=_as_str_tuple(pick("master_alias_pool")),
             master_absence_enable=b("master_absence_enable"),

@@ -112,7 +112,7 @@ _NAME_PRONOUNS = ("她", "他", "你", "我", "它", "您", "TA")
 _SHE_STANDALONE_RE = re.compile(r"(?<!其)她")
 
 # 同理，只认**独立成词**的「TA」。事实块里会原样带进玩家自己说的话
-# （`recall.py` 的「TA之前说过「…」」、`_echo_lines` 的引用、社交层发布的 open item），
+# （`_echo_lines` 的引用、社交层发布的 open item），
 # 里面出现 DATA / TAOBAO / STAR 这类含 TA 的英文词时，盲替换会把玩家的原话改成
 # 「D小明A」——模型看到的就是一句被改坏的话。前后都不挨着 ASCII 字母数字才算「TA」。
 _TA_STANDALONE_RE = re.compile(r"(?<![0-9A-Za-z])TA(?![0-9A-Za-z])")
@@ -221,8 +221,8 @@ def to_first_person(text: str) -> str:
     安全性：注入正文里没有第二个人用「她」——玩家一律写「TA」，别人一律写名字或不
     出现。所以正文里的「她」100% 指角色自己，整字替换不会改错人。
 
-    例外（v3.1.42）：引号里是**用户原话**（recall 的「TA之前说过『…』」、
-    `_behavior_lines` 里的引文），里面的「她」指的是别人的她，替换等于篡改原话。
+    例外（v3.1.42）：引号里是**用户原话**（`_behavior_lines` 里的引文），
+    里面的「她」指的是别人的她，替换等于篡改原话。
     所以按引号切段，只替换引号外的部分。
     """
     if not text:
@@ -365,11 +365,6 @@ MAX_FEELINGS_FULL = 5
 # 写进去只会摊薄模型对那几条真正有用的事的注意（实测一句曾塞到七件事）。
 FEELING_THRESHOLD_LOW = 0.75
 
-# 「记得的事」给几句原话。一条就够：给多了模型会当成一份话题清单逐条追着问，
-# 而真人只记得一两件事，剩下的过半天就忘了。
-TOPICS_LOW = 1
-TOPICS_FULL = 1
-
 EVENT_TEXT = {
     "conversation_started": "这是你们头一次说话",
     "conversation_resumed": "TA刚重新接上话",
@@ -417,42 +412,8 @@ def _as_number(value: Any, default: float) -> float:
     return out if math.isfinite(out) else default
 
 
-# 记忆插件交回来的是一段「给人看的注入文本」：可能带小标题、项目符号、换行。
-# 事实块里只收一句和别的事实并列的话——照搬会把「标题 + 正文」的形状带进来，
-# 那正是最容易让模型照着念的形状（`_sentence` 说的同一件事）。
-_MEMORY_HEADING = re.compile(r"^(?:#{1,6}\s|[-=*_—~]{3,}$|[【\[［][^】\]］]*[】\]］]$)")
-_MEMORY_BULLET = re.compile(r"^(?:[-*•·]|\d+[.、)]|[一二三四五六七八九十]+[、.)])\s*")
-_MEMORY_WS = re.compile(r"\s+")
-_MEMORY_RUN = re.compile(r"[，。；、]{2,}")
-MEMORY_TEXT_MAX_CHARS = 220
-
-
-def _flatten_memory(text: str, limit: int = MEMORY_TEXT_MAX_CHARS) -> str:
-    """把记忆插件的一段注入文本压成一句能并进事实块的话。
-
-    「- 【长期记忆】」这种行要整行丢掉，所以得先摘掉项目符号再判标题；但「---」这种
-    分隔线摘掉一个连字符就只剩「--」，判不出来了——两个形状都判一次才不漏。剩下的一律
-    保留原话：记忆的内容不该由这里改写，这里只负责形状。
-    """
-    lines: List[str] = []
-    for raw in str(text or "").splitlines():
-        stripped = raw.strip()
-        line = _MEMORY_BULLET.sub("", stripped)
-        if not line or _MEMORY_HEADING.match(line) or _MEMORY_HEADING.match(stripped):
-            continue
-        lines.append(line)
-    body = _MEMORY_WS.sub(" ", "，".join(lines)).strip()
-    body = _MEMORY_RUN.sub("，", body).strip("，。；、 ")
-    cap = max(0, int(limit))
-    if len(body) > cap:
-        # 静默截断等于丢信息（被截掉的正好可能是关键那半句）：留一条日志好排查。
-        logger.info("记忆正文超过 %d 字，已截断（原长 %d 字）", cap, len(body))
-        body = body[:cap].rstrip("，。；、 ") + "…"
-    return body
-
-
 # 事实块自己不用标题（`_sentence` 那条规矩），但正文里有两处内容是**别人给的**：
-# 「TA之前说过『…』」引的是用户原话，`life_items` 里是她和对方还没聊完那件事的摘要
+# 引号里的用户原话（例如 `life_items` 里她和对方还没聊完那件事的摘要）
 # ——谁都不保证里面不会夹一个【】。混进来模型就会把它当成小标题照着念。
 _HEADING_SPAN = re.compile(r"[【\[［][^】\]］]*[】\]］]")
 #: 摘掉【…】之后可能只剩一个悬空的谓语（energy.py 的「处于【生理期】，…」→「处于，…」）。
@@ -471,9 +432,9 @@ _CYCLE_TOPICS = _body_voice.ASKED_TOPICS
 def _strip_heading_spans(text: str) -> str:
     """摘掉混进正文的【…】**整段**（含方括号里的字），并把换行压成空格。
 
-    为什么连里面的字一起去掉：中文里【】几乎只用来做标签（「【长期记忆】」「【重要】」），
+    为什么连里面的字一起去掉：中文里【】几乎只用来做标签（「【重要】」），
     而标签正是「开头一个标题然后是文本」那个毛病的引子——只摘括号留字，会得到
-    「关于TA以前的事：长期记忆他上次说的那个面试」这种把标签读进句子中间的怪话。
+    「他上次说的那个面试」这种把标签读进句子中间的怪话。
     摘掉整段之后剩下的是正文本身，模型也就没有可照着念的标题了。
 
     只做形状，不改归属：这段文字来自用户原话与社交层摘要，摘掉的是它们自带的标记，
@@ -525,7 +486,6 @@ class PromptBuilder:
         interest: Optional[Dict[str, float]] = None,
         char_name: str = "",
         user_name: str = "",
-        memory_text: str = "",
     ) -> str:
         cfg = self.config
         events = events or []
@@ -558,9 +518,7 @@ class PromptBuilder:
                     7.0,
                     _meta("feelings"),
                 ),
-                (self._sentence(self._memory_lines(user_id, detailed=False)), 6.0, _meta("memory")),
                 (self._sentence(self._open_lines(user_id, is_group)), 6.0, _meta("opens")),
-                (self._memory_link_line(memory_text), 6.0, _meta("memory_link")),
             ]
             return self._finish(sents, cfg, char_name, user_name, tier="mood_only")
 
@@ -568,7 +526,6 @@ class PromptBuilder:
             return self._finish(
                 self._build_full(
                     user_id, is_group, events, agency, text, interest,
-                    memory_text=memory_text,
                 ),
                 cfg, char_name, user_name, tier="full",
             )
@@ -576,7 +533,6 @@ class PromptBuilder:
         return self._finish(
             self._build_medium(
                 user_id, is_group, events, agency, text, interest,
-                memory_text=memory_text,
             ),
             cfg, char_name, user_name, tier="medium",
         )
@@ -1345,24 +1301,17 @@ class PromptBuilder:
                     facts.append((f"模型生成的梦境假设，不是现实经历或身份事实：{dreams[0]}", "echo_dream"))
         return facts
 
-    def _memory_lines(self, user_id: str, detailed: bool) -> List[str]:
-        """TA 之前说过什么。没记过就不注入，而不是编一个。"""
-        try:
-            lines = self._core.mood.recall_lines(user_id, TOPICS_FULL if detailed else TOPICS_LOW)
-        except Exception:
-            return []
-        return lines
-
     def _open_lines(self, user_id: str = "", is_group: bool = False) -> List[str]:
         """她手上还开着的事：跨轮、会自己结束的未完事项。
 
         **走事实块、不另起标题。** `_sentence` 那条规矩在这里同样成立——一个带标题的
-        独立段落最像「要念出来的内容」，模型会照着报。这里它只是跟「TA之前说过…」
+        独立段落最像「要念出来的内容」，模型会照着报。这里它只是跟其他事实句
         并列的一句事实，怎么读由 `build_framing` 那段统一交代。
 
-        为什么要它：长期记忆由记忆插件负责、短期记忆由 AstrBot 的会话历史负责（只留
-        十几轮），中间那层「跨轮但会自己结束的事」两边都不管。事实块每轮重发、不落
-        历史，所以会话历史被压缩掉之后它照样在——这正是它存在的理由。
+        为什么要它：近期经历由本插件自己记，更早的事由专门的记忆插件负责；短期记忆
+        由 AstrBot 的会话历史负责（只留十几轮），中间那层「跨轮但会自己结束的事」
+        两边都不管。事实块每轮重发、不落历史，所以会话历史被压缩掉之后它照样在——
+        这正是它存在的理由。
 
         为什么条数这么少（`render_lines` 默认最多 3 条）：它是一份索引，不是记录。
         给多了模型会当成待办清单逐条追问，而且每一轮都要重新付一遍 token。
@@ -1412,18 +1361,6 @@ class PromptBuilder:
             )
         except Exception:
             return []
-
-    def _memory_link_line(self, memory_text: str) -> str:
-        """长期记忆：把记忆插件拼好的那段话压成一句事实。
-
-        和上面那条「TA之前说过…」是一对——那条管这两天，这条管更早。条数由对面
-        决定（这里只封长度），因为**检索该由记忆插件做主**：它才知道哪些事对这个
-        人算重要。这里不解释、不改写，只压形状。
-        """
-        body = _flatten_memory(memory_text)
-        if not body:
-            return ""
-        return f"关于TA以前的事：{body}"
 
     def _nickname_line(self, user_id: str, is_group: bool) -> str:
         """称呼：必需品，不受情绪开关影响——用户自己设的称呼，任何档位都不能丢。
@@ -1952,15 +1889,13 @@ class PromptBuilder:
         agency: Dict[str, float],
         interest: Dict[str, float],
         detailed: bool,
-        memory_text: str = "",
         sleep_state: Optional[List[str]] = None,
         text: str = "",
     ) -> None:
-        """睡着时也不能丢的必需品：她对TA、称呼、间隔、TA说过的话。
+        """睡着时也不能丢的必需品：她对TA、称呼、间隔。
 
         夜间精简省掉的只能是生活细节（今天做了什么、余韵、精力读数），不能是关系
-        本身——半夜被消息吵醒的真人照样知道这是谁、隔了多久没见、TA之前提过什么。
-        睡着 ≠ 失忆：把她变成一个不认识TA的梦游者，比多说两句生活细节更出戏。
+        本身——半夜被消息吵醒的真人照样知道这是谁、隔了多久没见。
         """
         relation = self._relation_lines(user_id, is_group, interest=interest)
         nickname = self._nickname_line(user_id, is_group)
@@ -2000,25 +1935,19 @@ class PromptBuilder:
         cycle = self._cycle_line(text)
         if cycle:
             sents.append((cycle, 7.5, _meta("cycle", "cycle")))
-        memory = self._sentence(self._memory_lines(user_id, detailed=detailed))
-        if memory:
-            sents.append((memory, 6.0, _meta("memory")))
         opens = self._sentence(self._open_lines(user_id, is_group))
         if opens:
             sents.append((opens, 6.0, _meta("opens")))
-        linked = self._memory_link_line(memory_text)
-        if linked:
-            sents.append((linked, 6.0, _meta("memory_link")))
 
     def _build_medium(
         self, user_id: str, is_group: bool, events, agency, text: str,
-        interest: Dict[str, float], memory_text: str = "",
+        interest: Dict[str, float],
     ) -> List[Tuple[str, float]]:
         """返回 [(句子, 显著度), ...]；排序与预算裁剪在 `_finish` 里做。"""
         snap = self._core.snapshot(refresh=False)
         # 睡眠状态每轮只算一次（P-12）：下面判空、传给必需品、给 _echo_lines 做门禁都用它。
         sleep_state = self._sleep_state_lines()
-        # 夜间精简：睡着时省掉生活细节，但必需品（关系/称呼/间隔/记忆）由
+        # 夜间精简：睡着时省掉生活细节，但必需品（关系/称呼/间隔）由
         # `_append_sleep_essentials` 补上——睡着不是失忆。
         try:
             asleep = float((snap.get("soma") or {}).get("asleep", 0.0)) >= 1.0
@@ -2040,7 +1969,7 @@ class PromptBuilder:
                 sents.append((body, 9.0, _meta("feelings")))
             self._append_sleep_essentials(
                 sents, user_id, is_group, events, agency, interest,
-                detailed=False, memory_text=memory_text, sleep_state=sleep_state,
+                detailed=False, sleep_state=sleep_state,
                 text=text,
             )
             return sents
@@ -2112,9 +2041,6 @@ class PromptBuilder:
         hands = self._state_lines(snap, detailed=False)
         if hands:
             sents.append((self._sentence(hands), 4.0, _meta("state")))
-        memory = self._sentence(self._memory_lines(user_id, detailed=False))
-        if memory:
-            sents.append((memory, 6.0, _meta("memory")))
         opens_lines = self._open_lines(user_id, is_group)
         opens = self._sentence(opens_lines)
         if opens:
@@ -2123,15 +2049,12 @@ class PromptBuilder:
         hint = self._ongoing_hint_line(busy=bool(opens_lines))
         if hint:
             sents.append((hint, 5.0, _meta("ongoing_hint")))
-        linked = self._memory_link_line(memory_text)
-        if linked:
-            sents.append((linked, 6.0, _meta("memory_link")))
 
         return sents
 
     def _build_full(
         self, user_id: str, is_group: bool, events, agency, text: str,
-        interest: Dict[str, float], memory_text: str = "",
+        interest: Dict[str, float],
     ) -> List[Tuple[str, float]]:
         """返回 [(句子, 显著度), ...]；与 `_build_medium` 同一形状。"""
         snap = self._core.snapshot(refresh=False)
@@ -2156,7 +2079,7 @@ class PromptBuilder:
                 sents.append((body, 9.0, _meta("feelings")))
             self._append_sleep_essentials(
                 sents, user_id, is_group, events, agency, interest,
-                detailed=True, memory_text=memory_text, sleep_state=sleep_state,
+                detailed=True, sleep_state=sleep_state,
                 text=text,
             )
             return sents
@@ -2213,9 +2136,6 @@ class PromptBuilder:
         )
         if situ:
             sents.append((self._sentence(situ), 7.0, _meta("behavior")))
-        memory = self._sentence(self._memory_lines(user_id, detailed=True))
-        if memory:
-            sents.append((memory, 6.0, _meta("memory")))
         opens_lines = self._open_lines(user_id, is_group)
         opens = self._sentence(opens_lines)
         if opens:
@@ -2224,9 +2144,6 @@ class PromptBuilder:
         hint = self._ongoing_hint_line(busy=bool(opens_lines))
         if hint:
             sents.append((hint, 5.0, _meta("ongoing_hint")))
-        linked = self._memory_link_line(memory_text)
-        if linked:
-            sents.append((linked, 6.0, _meta("memory_link")))
         return sents
 
     def _finish(

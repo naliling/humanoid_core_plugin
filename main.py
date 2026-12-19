@@ -3292,7 +3292,7 @@ class HumanoidCore(Star):
         except Exception as e:
             logger.debug(f"{LOG_PREFIX} 补齐输入状态失败: {e}")
 
-    # -------------------- 长期记忆联动 --------------------
+    # -------------------- 记忆插件写回联动 --------------------
 
     # 桥接对象的缓存时长：解析成功用 5 分钟；失败/没装 60 秒后重试（P2-24）。
     # 关键是对面**后加载或热重载**之后能自愈：以前解析失败一次就永久负缓存，
@@ -3301,7 +3301,7 @@ class HumanoidCore(Star):
     MEMORY_BRIDGE_RETRY_SECONDS = 60.0
 
     def _memory_timeout(self, default: float) -> float:
-        """记忆桥接的等待上限；配置项还没加（或对象是测试替身）时用模块默认值。
+        """记忆写回的等待上限；配置项还没加（或对象是测试替身）时用模块默认值。
 
         跨插件等待必须有界（P1-6），所以这里不因为「读配置失败」就退回无限等待。
         """
@@ -3312,9 +3312,10 @@ class HumanoidCore(Star):
             return float(default)
 
     def _memory_bridge(self):
-        """拿 memory_companion 的桥接对象；没装 / 没就绪返回 None。
+        """拿 memory_companion 的写回桥接对象；没装 / 没就绪返回 None。
 
-        带 TTL 的懒解析：插件加载顺序不保证，构造时对面可能还没就绪；对面之后才加载、
+        本插件不读、不注入长期记忆（那由记忆插件自己完成）；这里只用于把她生活里的
+        事件写回去。带 TTL 的懒解析：插件加载顺序不保证，构造时对面可能还没就绪；对面之后才加载、
         或热重载换了新的桥接实例，这里到点会重新问一次宿主注册表，能自己接上。
         只查宿主注册表，不 importlib——没装时 `import_module` 会凭空造一个空模块
         （「没装却说装了」）。
@@ -3346,29 +3347,9 @@ class HumanoidCore(Star):
         self._memory_bridge_resolved = True
         self._memory_bridge_checked_at = now
         if bridge is not None and bridge is not self._memory_bridge_obj:
-            logger.info(f"{LOG_PREFIX} 已接上长期记忆桥接（memory_companion）")
+            logger.info(f"{LOG_PREFIX} 已接上记忆插件写回接口（memory_companion）")
         self._memory_bridge_obj = bridge
         return bridge
-
-    async def _memory_note(self, umo: str, user_id: str, said: str, is_group: bool) -> str:
-        """按 TA 这条消息去记忆库要几条相关长期记忆；拿不到返回空串。
-
-        只读。拿不到时静默降级——没有长期记忆也该照常回话，不能因为对面没装就少说话。
-        """
-        bridge = self._memory_bridge()
-        if bridge is None:
-            return ""
-        try:
-            return await memory_link.fetch_memory_text(
-                bridge,
-                umo,
-                user_id,
-                query=said,
-                is_group=is_group,
-                timeout=self._memory_timeout(memory_link.READ_TIMEOUT_SECONDS),
-            )
-        except Exception:
-            return ""
 
     # 她生活里的事一天最多写几条。过程几小时换一次，不封顶的话记忆库会被她自己的
     # 流水账淹掉——那些事在**聊天里看不见**，本来就不该占掉「关于这个人」的位置。
@@ -3378,7 +3359,7 @@ class HumanoidCore(Star):
     LIFE_WRITE_RETRY_BACKOFF = 60.0
 
     async def _write_finished_process(self, core, umo: str, user_id: str) -> None:
-        """她做完一件事之后，往长期记忆里补一条。
+        """她做完一件事之后，往记忆插件写回一条。
 
         为什么由这边写：这件事**在聊天里看不见**。过程一结束，`schedule.ongoing_tasks()`
         也再报不出它，记忆插件自己更读不到——只有她（Core）知道。中间层（`life_log`）到此
@@ -3673,14 +3654,7 @@ class HumanoidCore(Star):
                 user_name = preferred_nickname
                 _append_user_nickname_rule(req, preferred_nickname)
             char_name = core.char_name()
-            # 长期记忆：只读，按 TA 这条消息检索（同一会话 60 秒内只查一次，
-            # 连着发三条不会连查三次记忆库）。
-            memory_text = await self._memory_note(
-                str(getattr(event, "unified_msg_origin", "") or ""),
-                user_id,
-                said,
-                is_group,
-            )
+            # 长期记忆由记忆插件自己检索并注入；本插件不读取、不注入。
             # 时间间隔由 Core.on_message 统一记账，这里只读。
             # 事实块算不出来（内部抛异常）不该连带把「此刻的她」一起丢掉，
             # 反过来也一样——两段各自降级，见下面 blocks 的拼法。
@@ -3690,7 +3664,6 @@ class HumanoidCore(Star):
                     is_group=is_group,
                     text=said,
                     user_name=user_name,
-                    memory_text=memory_text,
                     turn_id=turn_id,
                 )
             except Exception as exc:
@@ -3699,7 +3672,7 @@ class HumanoidCore(Star):
                     "build_injection",
                     f"身体与生活事实块生成失败，本轮只注入「此刻的她」: {exc}",
                 )
-            # 长期记忆：写。她刚做完一件事的话，交一条给记忆库——这件事只有她知道。
+            # 记忆插件写回：她刚做完一件事的话，交一条给记忆库——这件事只有她知道。
             # 只在过程真的换了名字时写，所以不在回复的热路径上多出一次 IO。
             await self._write_finished_process(
                 core, str(getattr(event, "unified_msg_origin", "") or ""), user_id
@@ -3913,8 +3886,6 @@ class HumanoidCore(Star):
 
         只在「名单非空且发送者 ID 是纯数字」时才工作：事件来源里有些 ID 是 hash
         或平台内部 id，拿去比对永远对不上，强行注入只会给出一句错的身份断言。
-        记忆条目借用 core 的 user-state 存储（`master_memory`），不另建文件——
-        一个插件的数据不该散落在两个位置。
         """
         cfg = self._config
         if not bool(getattr(cfg, "master_enabled", False)):
@@ -3932,16 +3903,9 @@ class HumanoidCore(Star):
             state = None
         if not isinstance(state, dict):
             state = {}
-        try:
-            memories = state.get("master_memory")
-            if not isinstance(memories, list):
-                memories = []
-        except Exception:
-            memories = []
         if sender in masters:
-            picked = _master.pick_memory(text, memories)
             return _master.build_master_block(
-                qq=sender, state=state, config=cfg, text=text, now=now, memory_pick=picked
+                qq=sender, state=state, config=cfg, text=text, now=now
             )
         mentions = any(m in text for m in masters)
         _branch, block = _master.build_non_master_block(

@@ -399,8 +399,79 @@ class JargonStore:
         self._data["rejected"] = [
             x for x in self._data.get("rejected", []) if x != term
         ]
+        self._data["candidates"].pop(term, None)
+        self._data["queued"] = [x for x in self._data.get("queued", []) if x != term]
         self._save()
         return True
+
+    def update_term(
+        self, term: str, meaning: str, *, new_term: Optional[str] = None
+    ) -> bool:
+        """改已有词条的含义或词本身；词已存在或内容为空时返回 False。"""
+        old = str(term or "").strip()
+        terms = self._data.setdefault("terms", {})
+        row = terms.get(old)
+        if not isinstance(row, dict):
+            return False
+        new = str(new_term if new_term is not None else old).strip()[:32]
+        body = str(meaning if meaning is not None else row.get("meaning", "")).strip()[:120]
+        if not new or not body:
+            return False
+        if new != old and new in terms:
+            return False
+        updated = dict(row)
+        updated["term"] = new
+        updated["meaning"] = body
+        updated["updated_at"] = self._time()
+        updated["source"] = "manual"
+        if new != old:
+            terms.pop(old, None)
+            self._data["queued"] = [
+                x for x in self._data.get("queued", []) if x not in (old, new)
+            ]
+            self._data["candidates"].pop(new, None)
+            self._data["rejected"] = [
+                x for x in self._data.get("rejected", []) if x != new
+            ]
+        terms[new] = updated
+        self._save()
+        return True
+
+    def queued_details(self, limit: int = 50) -> list[dict[str, Any]]:
+        """待释义队列（带出现次数/说话人数/样例），给面板展示。"""
+        out: list[dict[str, Any]] = []
+        candidates = self._data.get("candidates") or {}
+        for term in (self._data.get("queued") or [])[: max(1, int(limit))]:
+            row = candidates.get(term) if isinstance(candidates, dict) else None
+            row = row if isinstance(row, dict) else {}
+            out.append(
+                {
+                    "term": str(term),
+                    "count": int(row.get("count", 0) or 0),
+                    "users": len(row.get("users") or []),
+                    "samples": [str(x) for x in (row.get("samples") or [])[:3]],
+                }
+            )
+        return out
+
+    def top_candidates(self, limit: int = 20) -> list[dict[str, Any]]:
+        """还没进队列的观察中候选（按出现次数），只读展示。"""
+        terms = set((self._data.get("terms") or {}).keys())
+        queued = set(self._data.get("queued") or [])
+        rejected = set(self._data.get("rejected") or [])
+        rows: list[dict[str, Any]] = []
+        for term, row in (self._data.get("candidates") or {}).items():
+            if term in terms or term in queued or term in rejected or not isinstance(row, dict):
+                continue
+            rows.append(
+                {
+                    "term": str(term),
+                    "count": int(row.get("count", 0) or 0),
+                    "users": len(row.get("users") or []),
+                }
+            )
+        rows.sort(key=lambda r: (-r["count"], r["term"]))
+        return rows[: max(1, int(limit))]
 
     def remove(self, term: str) -> bool:
         term = str(term or "").strip()

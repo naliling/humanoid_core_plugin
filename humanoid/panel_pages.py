@@ -1,4 +1,4 @@
-"""面板的扩展页：角色、自我、目标、记忆、一天、导出。
+"""面板的扩展页：角色、自我、目标、表达、一天、导出。
 
 为什么单独一个文件：panel_api.py 已经背着路由、设置、自由台和六块诊断，
 再把四页塞进去它就变成第二个 main.py。这里只做两件事——把插件里真实存在
@@ -82,11 +82,6 @@ RELATION_PAGE_MAX = 500
 # 「显示全部」是一次性把整个名册拉到前端，只在用户主动点开时才用；
 # 真机最大的角色有 2499 人，这里留到 10000 兜住异常大的号。
 RELATION_ALL_MAX = 10000
-#: 记忆页一次最多扫多少条再做过滤。经历文件是 jsonl，单角色 30 万字节量级，
-#: 扫 2000 条是毫秒级；再大就没有意义——没人会翻第 2001 条经历。
-MEMORY_SCAN_MAX = 2000
-MEMORY_PAGE_DEFAULT = 30
-MEMORY_PAGE_MAX = 200
 
 
 def _is_secret_key(key: str) -> bool:
@@ -367,126 +362,133 @@ class PanelPages:
             "counts": {"active": len(active), "paused": len(paused)},
         }
 
-    # ───────────────────────── 记忆 ─────────────────────────
+    # ───────────────────────── 表达 ─────────────────────────
 
-    def memory_payload(
-        self,
-        role_id: str,
-        *,
-        q: str = "",
-        limit: int = MEMORY_PAGE_DEFAULT,
-        offset: int = 0,
-        kind: str = "",
-    ) -> Dict[str, Any]:
-        """经历、决策与生活日志。
-
-        经历存储是只追加的 jsonl，一次最多读 MEMORY_SCAN_MAX 条再在内存里按
-        关键词/类型过滤——「300 条经历只能滚」就是从这里来的，过滤放在后端做，
-        前端只拿到一页。
-        """
+    def expression_payload(self, role_id: str, user_id: str = "") -> Dict[str, Any]:
+        """群黑话词库与表达偏好（含待释义队列）；面板可增删改。"""
         core = self._core(role_id)
         if core is None:
             return {"available": False, "reason": f"角色 {role_id} 没有活着的实例"}
-        out: Dict[str, Any] = {"available": True, "role_id": role_id, "q": str(q or ""), "kind": str(kind or "")}
-        needle = str(q or "").strip().lower()
-        kind_filter = str(kind or "").strip().lower()
-
-        exp = getattr(core, "experience_store", None)
-        if exp is None:
-            out["experience"] = {"available": False, "reason": "经历存储还没启动"}
+        uid = _text(user_id, 128)
+        out: Dict[str, Any] = {"available": True, "role_id": role_id, "user_id": uid}
+        jargon = getattr(core, "jargon", None)
+        if jargon is None:
+            out["jargon"] = {"available": False, "reason": "群黑话词库还没启动"}
         else:
             try:
-                # 经历存储按 jsonl 读出来是 dict，但换成带 get 的记录对象也照样能用
-                raw_scan = [x for x in (exp.read(limit=MEMORY_SCAN_MAX) or []) if hasattr(x, "get")]
-                scan = list(raw_scan)
-                if kind_filter:
-                    scan = [x for x in scan if str(x.get("kind") or "").strip().lower() == kind_filter]
-                if needle:
-                    scan = [
-                        x for x in scan
-                        if needle in " ".join(str(x.get(key) or "") for key in ("what", "who", "kind", "source")).lower()
-                    ]
-                # 下拉要用到的真实类型：从全量经历里收，不从代码里猜
-                kinds = sorted({str(x.get("kind") or "").strip() for x in raw_scan if str(x.get("kind") or "").strip()})
-                matched = len(scan)
-                try:
-                    step = max(1, min(MEMORY_PAGE_MAX, int(limit)))
-                except (TypeError, ValueError):
-                    step = MEMORY_PAGE_DEFAULT
-                try:
-                    start = max(0, int(offset))
-                except (TypeError, ValueError):
-                    start = 0
-                rows = scan[start:start + step]
-                out["experience"] = {
+                out["jargon"] = {
                     "available": True,
-                    "count": int(exp.count()),
-                    "kinds": kinds,
-                    "matched": matched,
-                    "shown": len(rows),
-                    "offset": start,
-                    "limit": step,
-                    "has_more": start + len(rows) < matched,
-                    "items": [
-                        {
-                            "kind": _text(x.get("kind"), 24),
-                            "what": _text(x.get("what"), 240),
-                            "who": _text(x.get("who"), 40),
-                            "at": _clock(x.get("at")),
-                            "source": _text(x.get("source"), 24),
-                        }
-                        for x in rows
-                        if hasattr(x, "get")
-                    ],
+                    "enabled": bool(jargon.enabled()),
+                    "terms": jargon.terms_list(limit=200),
+                    "queued": jargon.queued_details(limit=50),
+                    "candidates": jargon.top_candidates(limit=20),
+                    "summary": jargon.summary(),
                 }
             except Exception as exc:
-                out["experience"] = {"available": False, "reason": f"{type(exc).__name__}: {exc}"}
-
-        dec = getattr(core, "decision_store", None)
-        if dec is None:
-            out["decisions"] = {"available": False, "reason": "决策存储还没启动"}
+                out["jargon"] = {"available": False, "reason": f"{type(exc).__name__}: {exc}"}
+        style = getattr(core, "style", None)
+        if style is None:
+            out["style"] = {"available": False, "reason": "表达偏好存储还没启动"}
         else:
             try:
-                rows = [d.to_dict() for d in (dec.recent(200) or []) if hasattr(d, "to_dict")]
-                if needle:
-                    rows = [
-                        x for x in rows
-                        if needle in " ".join(str(x.get(key) or "") for key in ("kind", "context", "chosen", "outcome")).lower()
-                    ]
-                pending = []
-                book = dec.log_book()
-                for item in book.pending(5) or []:
-                    pending.append(
-                        {
-                            "id": _text(getattr(item, "id", "")),
-                            "kind": _text(getattr(item, "kind", ""), 24),
-                            "context": _text(getattr(item, "context", ""), 180),
-                            "chosen": _text(getattr(item, "chosen", ""), 180),
-                            "at": _clock(getattr(item, "at", 0)),
-                        }
-                    )
-                out["decisions"] = {
+                items = [
+                    r for r in style.list_items()
+                    if isinstance(r, dict) and r.get("status") != "retired"
+                ]
+                out["style"] = {
                     "available": True,
-                    "matched": len(rows),
+                    "enabled": bool(style.enabled()),
+                    "echo_enabled": bool(style.echo_enabled()),
                     "items": [
                         {
-                            "id": _text(x.get("id")),
-                            "kind": _text(x.get("kind"), 24),
-                            "context": _text(x.get("context"), 200),
-                            "chosen": _text(x.get("chosen"), 200),
-                            "outcome": _text(x.get("outcome"), 160),
-                            "settled": bool(x.get("settled")),
-                            "at": _clock(x.get("at")),
+                            "id": _text(r.get("id"), 32),
+                            "text": _text(r.get("text"), 160),
+                            "user_id": _text(r.get("user_id"), 128),
+                            "status": _text(r.get("status"), 16),
+                            "created_at": _clock(r.get("created_at")),
                         }
-                        for x in rows
-                        if hasattr(x, "get")
+                        for r in items
                     ],
-                    "pending": pending,
+                    "summary": style.summary(),
                 }
             except Exception as exc:
-                out["decisions"] = {"available": False, "reason": f"{type(exc).__name__}: {exc}"}
-
+                out["style"] = {"available": False, "reason": f"{type(exc).__name__}: {exc}"}
         return out
+
+    def expression_act(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """面板写表达：增改删黑话词条、新增/采用/改/撤回表达偏好。"""
+        rid, err = self._role_from(payload)
+        if err:
+            return {"ok": False, "message": err}
+        core = self._core(rid)
+        if core is None:
+            return {"ok": False, "message": f"角色 {rid} 没有活着的实例"}
+        action = _text(payload.get("action"))
+        user_id = _text(payload.get("user_id") or payload.get("user"), 128)
+        audit: Dict[str, Any] = {"role_id": rid, "action": action}
+        jargon = getattr(core, "jargon", None)
+        style = getattr(core, "style", None)
+        if action in ("jargon_add", "jargon_update", "jargon_remove"):
+            if jargon is None:
+                return {"ok": False, "message": "群黑话词库还没启动"}
+            term = _text(payload.get("term"), 32)
+            if not term:
+                return {"ok": False, "message": "词不能为空"}
+            if action == "jargon_add":
+                meaning = _text(payload.get("meaning"), 200)
+                if not meaning:
+                    return {"ok": False, "message": "含义不能为空"}
+                if not jargon.add(term, meaning):
+                    return {"ok": False, "message": "没加上：词或含义为空"}
+                audit["term"] = term
+            elif action == "jargon_update":
+                meaning = _text(payload.get("meaning"), 200)
+                new_term = _text(payload.get("new_term") or term, 32)
+                if not jargon.update_term(term, meaning, new_term=new_term):
+                    return {"ok": False, "message": "没改成：原词不存在、新词已存在或含义为空"}
+                audit["term"] = term
+                audit["new_term"] = new_term
+            else:
+                if not jargon.remove(term):
+                    return {"ok": False, "message": "没找到这个词或候选"}
+                audit["term"] = term
+        elif action in ("style_add", "style_update", "style_approve", "style_retire"):
+            if style is None:
+                return {"ok": False, "message": "表达偏好存储还没启动"}
+            if action == "style_add":
+                if not user_id:
+                    return {"ok": False, "message": "先在右上角填用户 ID"}
+                row = style.add(_text(payload.get("text"), 160), user_id)
+                if row is None:
+                    return {"ok": False, "message": "内容或用户 ID 为空"}
+                audit["item_id"] = _text(row.get("id"))
+                audit["user_id"] = user_id
+            else:
+                item_id = _text(payload.get("id"), 64)
+                if not item_id:
+                    return {"ok": False, "message": "缺少条目 ID"}
+                if action == "style_update":
+                    row = style.update_text(item_id, _text(payload.get("text"), 160))
+                    if row is None:
+                        return {"ok": False, "message": "没找到这条偏好，或文本为空"}
+                elif action == "style_approve":
+                    row = style.approve(item_id)
+                    if row is None:
+                        return {"ok": False, "message": "没找到这条偏好"}
+                else:
+                    if not style.remove(item_id):
+                        return {"ok": False, "message": "没找到这条偏好"}
+                audit["item_id"] = item_id
+        else:
+            return {"ok": False, "message": f"未知动作 {action}"}
+        self._api._audit.note("expression:" + action, audit, self._api._who())
+        return {
+            "ok": True,
+            "message": "已保存",
+            "role_id": rid,
+            "user_id": user_id,
+            "expression": self.expression_payload(rid, user_id),
+        }
 
     # ───────────────────────── 一天 ─────────────────────────
 
@@ -692,7 +694,7 @@ class PanelPages:
             ("snapshot", lambda: core.snapshot(None, False)),
             ("self", lambda: self.self_payload(role_id)),
             ("goals", lambda: self.goals_payload(role_id)),
-            ("memory", lambda: self.memory_payload(role_id)),
+            ("expression", lambda: self.expression_payload(role_id)),
             ("day", lambda: self.day_payload(role_id)),
         ):
             try:
@@ -760,21 +762,23 @@ class PanelPages:
             return self._fail(err)
         return self._ok(self.goals_payload(rid))
 
-    async def h_memory(self, **_kw: Any):
+    async def h_expression(self, **_kw: Any):
         req = self._api._request()
         query = getattr(req, "query", {}) if req is not None else {}
         rid, err = self._role_from({"role_id": query.get("role_id", "")})
         if err:
             return self._fail(err)
-        return self._ok(
-            self.memory_payload(
-                rid,
-                q=str(query.get("q") or ""),
-                limit=_int_query(query.get("limit"), MEMORY_PAGE_DEFAULT),
-                offset=_int_query(query.get("offset"), 0),
-                kind=str(query.get("kind") or ""),
-            )
-        )
+        uid = str(query.get("user_id") or query.get("user") or "")
+        return self._ok(self.expression_payload(rid, uid))
+
+    async def h_expression_set(self, **_kw: Any):
+        payload = await self._api._json_body()
+        if not isinstance(payload, dict):
+            return self._fail("请求体不对")
+        result = self.expression_act(payload)
+        if not result.get("ok"):
+            return self._fail(str(result.get("message") or "没改成"))
+        return self._ok(result)
 
     async def h_day(self, **_kw: Any):
         req = self._api._request()

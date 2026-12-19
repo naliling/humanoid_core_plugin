@@ -4,9 +4,6 @@
 
 * **整体心境**（`schedule_content.overall_mood`）：只看她自己的身体，给一个标签 +
   一句依据，不看任何一个人的好感；没到阈值就什么都不给。
-* **余韵**（`ScheduleService.note_intimate`）：
-  亲密场景真的发生过才记一条，日程里不排、不写、不当素材；只在她自己的状态里留
-  一句「身子还软着」。
 * **感知门**（`main._asks_about_self`）：她一直知道自己的日子，但每轮都报备就成了
   表演——只有对方问到她本人时才把「她自己的情况」递进去。
 """
@@ -19,10 +16,8 @@ import time
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from humanoid.emotion import EmotionLayer
 from humanoid.llm import LLMGateway, ProviderResolver
 from humanoid.services.schedule import (
     ScheduleService,
@@ -169,14 +164,6 @@ class PromptBlocksTest(unittest.TestCase):
         prompt = self.render()
         self.assertIn("日程里不写私密这类事", prompt)
 
-
-class SceneBackgroundTest(unittest.TestCase):
-    """亲密场景开头接得上她刚才在做的事（读侧）。"""
-
-    def make(self, slot):
-        layer = object.__new__(EmotionLayer)
-        layer._core = SimpleNamespace(schedule=SimpleNamespace(current_slot=lambda: slot))
-        return layer
 
 class SelfStateGateTest(unittest.TestCase):
     """「她自己的情况」只在对方问到她本人时才给。"""

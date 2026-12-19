@@ -4,8 +4,6 @@
 
 * 契约 13 —— 兄弟 bot 护栏的窗口/次数以前硬编码 600 秒 / 3 次，部署里改不了；
   而且调用方传的是墙钟 `time.time()`，回拨一次护栏就永久卡死。
-* 配置 F3 —— `ccb_partner_length_cm` 出厂 13 < 上限 14 时「过深」这一档永不可达，
-  面板上完全看不出来。
 * 配置 F9 —— `mood_data_retention_days=0`（永不清理）会让 `stale_user_retention_days`
   静默失效，两项互相抵消却没有任何提示。
 """
@@ -24,7 +22,7 @@ from humanoid.sibling_chat import SiblingChatGuard
 from .fakes import RecordingLogger
 from .test_main_integration import SKIP_REASON, main_module
 from .test_services import TZ, build_store, cfg, FrozenClock  # noqa: F401
-from .ccb_free_helpers import _core
+from .core_helpers import _core
 
 
 class SiblingGuardConfigTest(unittest.TestCase):

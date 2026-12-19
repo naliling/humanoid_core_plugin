@@ -7,8 +7,6 @@
    并把「有手的非人」单独钉成人形身体——它们不是人类，但确实有手指。
 2. **角色太爱说天气**。判据从「变了 + 4 小时」收紧成「**变天**（雨雪风雾或真的
    冷热）+ 8 小时」，温度漂移不算变天；平常天气（晴/多云/阴）根本不给模型看见。
-3. **面板兜底**。`ccb_body` 手填身体类型，压过自动判定——「她是兽人但有手」这种
-   靠词表永远猜不准的，用户填一格就定了。
 """
 
 from __future__ import annotations
@@ -182,13 +180,8 @@ class RoleMaterialsPromptTest(unittest.TestCase):
         self.assertEqual(rm.persona_fingerprint("   "), "")
 
 
-class BodyOverridePanelTest(unittest.TestCase):
-    """面板 ccb_body：用户一句话压过自动判定。"""
-
-    def test_invalid_body_override_is_ignored(self):
-        core = _core(PONY_PERSONA, {"ccb_body": "bird"})
-        profile = core.species_profile()
-        self.assertEqual(species.profile_body(profile), species.BODY_HOOF)
+class BodyReadingTest(unittest.TestCase):
+    """面板与素材读取身体类型。"""
 
     def test_life_material_reads_explicit_body(self):
         self.assertEqual(

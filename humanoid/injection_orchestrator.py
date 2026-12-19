@@ -26,7 +26,6 @@ def build_injection(
     text: str = "",
     user_name: str = "",
     char_name: str = "",
-    memory_text: str = "",
     turn_id: str = "",
 ) -> str:
     """拼本次请求要追加的事实块。
@@ -36,9 +35,7 @@ def build_injection(
     但它并不是纯粹只读——`soma.advance()` 会把身体推进到此刻（身体本来就该随时间
     自己走），注意力的在意度也可能回写（只限**已有**记录的用户，见 `behavior.care`）。
 
-    `memory_text` 由调用方（`main.inject_context`，异步）从记忆插件取好后传进来：
-    这里是同步的，不能在热路径上 await。空串表示没装记忆插件或这次没取到，
-    事实块照常拼，只是少那一句。
+    长期记忆由记忆插件自己检索并注入，本插件的事实块不再携带任何长期记忆文本。
     """
     now = core.now_epoch()
     if core.config.soma_enabled:
@@ -70,7 +67,6 @@ def build_injection(
         interest=interest,
         char_name=char_name or core.char_name(),
         user_name=user_name,
-        memory_text=memory_text,
     )
     # v4.3.16：只注入采用过的关系理解；没有资料/记忆/明显情绪偏移时返回空串。
     try:

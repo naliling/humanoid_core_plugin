@@ -449,9 +449,6 @@ class BehaviorService:
             value += 0.06
         if any(ch in body for ch in "!！😭😡❤️"):
             value += 0.06
-        # 推到 TA 自己之前说过、她记着的事。
-        if self._touches_recalled(user_id, body):
-            value += 0.16
         try:
             aggression = float(profile.get("aggression", 15.0))
             libido = float(profile.get("libido", 25.0))
@@ -460,18 +457,6 @@ class BehaviorService:
         value -= min(0.20, max(0.0, aggression - 40.0) / 100.0 * 0.7)
         value += min(0.10, max(0.0, libido - 42.0) / 100.0 * 0.4)
         return round(max(0.0, min(1.0, value)), 3)
-
-    def _touches_recalled(self, user_id: str, body: str) -> bool:
-        try:
-            lines = self._core.mood.recall_lines(user_id, 6)
-        except Exception:
-            return False
-        # 先把几条原话拼成一大串，再对每个片段做**一次** `in`。原来是「每条原话 × 每个
-        # 片段」各扫一遍 body（6 × 上百次子串搜索），中文长消息上纯属白烧 CPU。
-        recalled = "".join(str(line) for line in lines)
-        if not recalled:
-            return False
-        return any(word in recalled for word in _chunks(body))
 
     def _spare(self, now: float) -> float:
         """注意力余量：身体状态给她剩多少。
@@ -526,23 +511,4 @@ class BehaviorService:
             spare_value = 0.7
         return {"care": care_value, "focus": focus_value, "spare": spare_value}
 
-
-# 中文没分词：从一段话里抽 3~4 字的滑窗当作关键词，只用于「这句话里有没有提到它」。
-_CHUNK_SKIP = set("，。、；！？…~（）()【】“”" + '"\' ')
-
-
-def _chunks(text: str) -> List[str]:
-    """3~4 字的滑窗片段。
-
-    以前连 2 字片段一起抽（一条消息约 117 个）：2 字片段几乎没有判别力（「今天」
-    「一个」什么都能撞上），却让 `_touches_recalled` 的子串搜索次数翻倍。
-    """
-    cleaned = "".join(ch for ch in text if ch not in _CHUNK_SKIP)[:40]
-    if len(cleaned) < 3:
-        return []
-    out: List[str] = []
-    for size in (4, 3):
-        for start in range(0, max(0, len(cleaned) - size + 1)):
-            out.append(cleaned[start:start + size])
-    return out
 

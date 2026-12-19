@@ -747,17 +747,10 @@ class CoreFacade:
         peer_said_at = _num(peek("peer_said_at", last_interaction))
         her_said_at = _num(peek("her_said_at", 0.0))
 
-        raw_said = peek("said", [])
+        # 本插件不再保存或读取「TA 说过什么」这类原话摘录。
+        # 保留空 said 字段只为门面 v3 形状兼容；主动社交插件拿到的永远是空列表，
+        # 旧 state 里残留的 said 数据也不会再流向任何一方。
         said: List[Dict[str, Any]] = []
-        for item in raw_said if isinstance(raw_said, (list, tuple)) else []:
-            if not isinstance(item, dict):
-                continue
-            text = _s(item.get("said")) or _s(item.get("text"))
-            if not text:
-                continue
-            said.append({"text": text, "at": round(_num(item.get("at")), 1)})
-        said.sort(key=lambda row: -float(row.get("at") or 0.0))
-        said = said[:5]  # 最近 5 条，新的在前
 
         return {
             "user_id": uid,

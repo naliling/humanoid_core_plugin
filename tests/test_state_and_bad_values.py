@@ -453,12 +453,10 @@ class ShellWithOtherStateIsKept(unittest.TestCase):
         )
         self.assertNotIn("42", svc._scope.all_user_ids())
 
-    def test_readers_do_not_create_entries_for_said_and_spoke(self):
+    def test_readers_do_not_create_entries_for_spoke(self):
         svc = self._service()
         before = svc._scope.all_user_ids()
-        self.assertEqual(svc.said("stranger"), [])
         self.assertEqual(svc.spoke("stranger"), [])
-        self.assertEqual(svc.recall_lines("stranger"), [])
         self.assertEqual(
             svc._scope.all_user_ids(), before, "读一眼她说过什么就给陌生人留了个永久空壳"
         )

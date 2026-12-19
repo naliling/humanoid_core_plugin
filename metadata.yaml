@@ -8,7 +8,9 @@ desc: |
 
 
   本插件与 Pro 版共用同一套状态机、日程、情绪、关系与判定，差别只在注入文案的表述。Pro 版（插件 ID astrbot_plugin_humanoid_life_pro，仓库 https://github.com/AshCond/astrbot_plugin_humanoid_life_pro）与市场版二选一安装，共用同一份数据目录（`plugin_data/humanoid_core/`），切换版本时身体、情绪、关系、日程直接接上。
-version: 4.4.0
+
+  长期记忆由专门的记忆插件负责，本插件只写回事件，不读取也不注入记忆内容。
+version: 4.5.0
 author: 娜莉灵
 repo: https://github.com/AshCond/astrbot_plugin_humanoid_life
 astrbot_version: ">4.27.5"
@@ -28,7 +30,6 @@ tags:
   - 位置地区
   - 输入状态
   - 多角色
-  - 长期记忆
   - 穿搭
   - 群聊
   - 节日
@@ -36,5 +37,5 @@ views:
   - name: panel
     target: plugin_page
     title: 拟人核心面板
-    description: 十一个页签：此刻、一天、心事、自我、目标、记忆、自由台、关系、角色、设置、诊断；关系按她真正的用户档案列出、设置可恢复默认；写入默认开启，改完即时生效，全量数据可导出
-    version: 1
+    description: 十一个页签：此刻、一天、心事、自我、目标、表达、自由台、关系、角色、设置、诊断；关系按她真正的用户档案列出、表达页可增删改群黑话与表达偏好、设置可恢复默认；写入默认开启，改完即时生效，全量数据可导出
+    version: 2

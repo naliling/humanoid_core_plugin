@@ -47,6 +47,6 @@ class CareWordsTest(unittest.TestCase):
             for word in options:
                 self.assertIn(word, seen, f"档 {floor} 的「{word}」在 0..0.62 内取不到")
 
-    def test_0_58_reads_as_intimate(self):
+    def test_0_58_reads_as_close(self):
         # 旧词表最高档是 0.80：care=0.58 时只说到「关系普通」，这一档升到 0.55 才对得上
         self.assertIn("关系亲密", scale_word(0.58, CARE_WORDS))

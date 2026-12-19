@@ -317,7 +317,8 @@ def build_contract(core: Any) -> dict[str, Any]:
             "user_nickname": "roles.<bid>.users.<uid>.nickname",
             "user_display_name": "roles.<bid>.users.<uid>.display_name",
             "user_last_interaction": "roles.<bid>.users.<uid>.last_interaction",
-            "user_said": "roles.<bid>.users.<uid>.said",
+            # 本插件不再保存或读取原话摘录，旧 state 里的残留也不承诺继续维护；
+            # 社交层缺这个键时按空列表降级。
             # v3.0.0 补齐：social/core_bridge.py 实际读取的用户级键（只加不改）。
             "user_base_affection": "roles.<bid>.users.<uid>.base_affection",
             "user_name": "roles.<bid>.users.<uid>.name",

@@ -1905,16 +1905,6 @@
     },
     "collapsed": true
   },
-  "master_memory_enable": {
-    "description": "主人记忆",
-    "hint": "把关于主人的事存进状态，每轮按关键词最多贴 1 条进上下文，不会整段塞 prompt。",
-    "type": "bool",
-    "default": true,
-    "condition": {
-      "master_enabled": true
-    },
-    "collapsed": true
-  },
   "master_alias_enable": {
     "description": "称呼轮换",
     "hint": "开启后按认识天数在下面的称呼表里轮换；关掉就一直用上面的称呼。",

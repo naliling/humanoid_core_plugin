@@ -1,4 +1,4 @@
-"""v3.0.4 B5：冷静期一句话只有一个模板（#7/#8），余韵不归「场景细节」管（#82）。
+"""v3.0.4 B5：冷静期一句话只有一个模板（#7/#8）。
 
 两条都是「同一件事在两个地方各说一遍」的变体：
 
@@ -6,9 +6,6 @@
   （内心层）**各拼一遍** f-string。两边都把 reason 当成「…的事」的名词短语，
   而 reason 本身是「你刚才说的话」，于是注入里出现「还在为你刚才说的话的事烦着」；
   内心通道那份还带祈使句「先别理他」，把给模型的指令写进了她的独白。
-* 余韵句是一条约 **独立**的情绪候选（在 pools 里比显著度），却被
-  `ccb_scene_detail` 那道「场景细节」闸一起关掉了——关掉细节后连「她还没缓过来」
-  也消失，与开关的文档承诺不符。
 """
 from __future__ import annotations
 
@@ -31,7 +28,7 @@ FEMALE = "你是小满，24岁。她说话很短，喜欢安静。"
 
 
 def _core(**extra):
-    raw = {"timezone_city": "北京", "ccb": True}
+    raw = {"timezone_city": "北京"}
     raw.update(extra)
     conf = HumanoidConfig.from_raw(raw)
     st = StateStore(Path(tempfile.mkdtemp()) / "s.json", 0.01)

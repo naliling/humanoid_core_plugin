@@ -24,8 +24,7 @@
 * 名片名写入、清洗、**绝不覆盖 nickname**、相同值不写盘、prune 后仍在；
 * `call_name` 回退链 nickname → display_name → ""（**绝不编名字**）；
 * 契约 identity/outfit/paths/capabilities，fields_hash 变了但 schema 版本不动；
-* brief 三个 task 的公共块、user 块字段齐全、said 顺序与上限、attention 兜底、
-  intimacy 的 `want_line` 仍受 `ccb_proactive` 控制；
+* brief 三个 task 的公共块、user 块字段齐全、legacy said 不再暴露、attention 兜底；
 * 没名字的老数据：`call_name` 是空串，不会出现 role_id / 用户 id 被当成名字。
 """
 
@@ -354,8 +353,9 @@ class ContractIdentityOutfitTest(unittest.TestCase):
             paths["user_display_name"], "roles.<bid>.users.<uid>.display_name"
         )
         for legacy in ("user_affection", "user_nickname",
-                       "user_last_interaction", "user_said"):
+                       "user_last_interaction"):
             self.assertIn(legacy, paths, f"旧路径不能丢：{legacy}")
+        self.assertNotIn("user_said", paths, "本插件不再承诺维护原话摘录路径")
         for old in ("body", "feelings", "activity", "day", "ongoing", "routine",
                     "dreams", "wake", "event"):
             self.assertIn(old, CONTRACT_CAPABILITIES)
@@ -539,25 +539,18 @@ class FacadeUserBlockTest(unittest.TestCase):
         self.assertEqual(user["call_name"], "阿哲")
         self.assertEqual(user["name_source"], "display_name")
 
-    def test_said_newest_first_and_capped(self):
+    def test_legacy_said_is_not_exposed(self):
         user = self._user()
-        said = user["said"]
-        self.assertEqual(len(said), 5, "最多 5 条")
-        self.assertEqual([row["text"] for row in said],
-                         [f"第{i}句原话" for i in range(5)])
-        self.assertEqual([row["at"] for row in said],
-                         sorted((row["at"] for row in said), reverse=True))
+        self.assertEqual(user["said"], [], "本插件不再暴露内置原话摘录")
 
-    def test_said_tolerates_junk(self):
+    def test_legacy_said_junk_does_not_break_the_shape(self):
         self.core.scope.update_user("30003", said=[
             {"said": "有时间的", "at": self.now},
             {"said": "没时间的", "at": "坏"},
             {"text": "只有 text 键的", "at": self.now - 5.0},
             "字符串", None, {"said": "   "},
         ])
-        said = self._user(uid="30003")["said"]
-        self.assertEqual([row["text"] for row in said],
-                         ["有时间的", "只有 text 键的", "没时间的"])
+        self.assertEqual(self._user(uid="30003")["said"], [])
 
     def test_attention_is_empty_for_users_without_a_profile(self):
         user = self._user(uid="40004")

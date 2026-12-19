@@ -15,7 +15,6 @@
 | 明明在睡觉却生龙活虎；被消息吵醒后立刻完全清醒 | 睡着时注入只有「这会儿在睡」；醒来没有任何惯性状态；消息吵到睡眠没有留下痕迹 | `test_v2280_sleep_inertia.py::NoteDisturbedTest`、`WakeInertiaTest`、`PromptSleepStateTest`、`MessageDisturbanceTest` | 消息**不掀被子**（睡着的那一段不重掷、不越线打断）是既有保护，不要为了「有反应」去改它；要加的是 `note_disturbed` 痕迹 + 醒来的惯性。`snapshot()` 的键是契约/测试锚点，新状态只能走 `wake_state()`。`show_sleep_window=False` 时睡眠事实整块不出。 |
 | 「认识多久不进上下文」被当成规矩；用户要求加回认识天数 | 旧规则担心模型把天数拿去念「我们认识这么久了」，于是完全不给 | `test_v222_injection.py::test_days_reach_the_context`、`test_v2280_relation_days.py` | 这是**用户明确要求的有意反转**。注入里只给一句陈述事实，不写「所以你们应该…」这种引导；`_days_line()` 仍只给面板看，不要合并两条口径。 |
 | 所有角色都像同一个勤快的模板人；夜猫子/懒散/宅的人设被无视 | 日程 prompt 默认「把一天排满」；过程服务完全不读人设；`ProcessService` 曾零实例化 | `test_v2280_traits.py::DetectTest`、`ProcessTemplateTraitTest`；`test_v2280_schedule_dreams.py::SegmentPromptRulesTest::test_diligence_is_not_the_default` | 特质识别**保守**：只认明确正向词，简单否定不算；勤快 × 懒散只输出一条线索；没有特质时必须与旧版逐字段一致（模板池原样、类别推断不动）。不要把「懒散」实现成罢工——这一段是日程定的。 |
-| 基线里一直有 1 个 failed，看起来像功能坏了 | 配置面板底部那组隐藏开关的说明文案测试，仍在断言 description 等于一个短代号，而面板文案早就是一句完整中文说明 | 该开关测试里的 schema 断言（`tests/test_ccb.py` 的 `test_config_lands_last_in_schema`） | 陈旧断言按现实改，不是删测试；以后加配置项时，schema 与 `HumanoidConfig` 必须同时改（`test_schema.py` 盯着）。 |
 | 社交层读不到新契约字段时整段坏掉 / Core 升级后旧存档报错 | 契约/门面新增字段没有做「只加不改 + 缺字段降级」 | `test_v2280_contract.py`（旧契约、旧日程、坏 soma 三种降级）、`test_link.py::ContractTest::test_contract_shape_is_stable`、`test_v22740_facade.py::BriefShapeTest` | `CONTRACT_VERSION` / `API_VERSION` 只在**破坏性**变化时动；新增能力只追加到 capabilities；读取方一律按「缺键 = 没有」处理。旧 slot 没有 `dreams`、旧 soma 没有 wake 字段、旧 carry 没有梦，都必须安全降级。 |
 | 同一件事在注入里说两遍（「她在睡」+「正睡着」、「刚睡醒」+「刚醒」） | 新状态句与旧体感/余韵句各说各的 | `test_v2280_sleep_inertia.py::PromptSleepStateTest::test_inertia_line_replaces_the_generic_wake_echo`；`test_v2192_checkup.py::SleepSentenceTest::test_no_doubled_subject_when_asleep` | 插新句子前先确认有没有旧句在说同一件事；`_sleep_state_lines()` 在时不再保留体感里的「这会儿在睡」与余韵里的「刚睡醒」。一个事实只留一个来源。 |
 | 日程 prompt 又变回「每天把一天排满」的风格 | 规则被删/被新规则稀释；范例池又被压成占位符 | `test_v2236_schedule_prompt.py`（范例、时长、衔接）、`test_v2280_schedule_dreams.py::SegmentPromptRulesTest` | 「怎么决定」只许追加、不许删除旧规则；新规则要写清「为什么」而不是口号。举例池按（角色+日期）抽，别改回写死的几条。 |
@@ -27,14 +26,6 @@
 | 坏存档 / 手改 state.json 让插件崩或静默错值 | 读路径假设字段形状；`bool("false")` 当真 | `test_v2280_sleep_inertia.py::WakeInertiaTest::test_wake_state_survives_old_and_bad_state`；`test_v22733_rhythm.py::ProcessDirtyStateTest`；`test_state_and_bad_values.py` | 状态文件是用户能手改的：读路径一律容错，坏值按默认值处理；不要用 `bool(str)` 解析布尔。 |
 | 她被人骂了一句，主动开口时却在说天气；社交层完全不知道她心里正过着一件事 | 事件机制（v2.28.5 起）只在 `schedule` 内部，**没出契约**。而社交层读的是契约里的 `ongoing`/`wants`/`dreams`——它拿到的「她今天在做什么」里没有任何一项是「她刚经历了什么」 | `tests/test_v2290_contract_event.py`（9 条：没事件时契约块为空、有事件时两键齐全、导出只读不取走、age 会走、过期与消费后为空、乱 kind 永不出现、capabilities 里有 event、API_VERSION 没动）；跨插件侧 `mod-social/tests/test_v1285_recent_event.py`（12 条） | 契约字段**只加不改**：`event` 是新增键，`API_VERSION`/`CONTRACT_VERSION` 不动，社交层按 `capabilities` 判断走哪条路。导出必须走 `schedule.pending_event()`——**只读**，用 `_consume_event()` 会让这一轮的决定再也拿不到这件事。社交侧两处都要接：`anchors._derive_from_state` 读**顶层** `body["event"]`，`groupflow` 读 `day["event"]`，`core_bridge` 因此两份都给（同一个 dict 对象，不会不一致）。旧 Core 没有这个字段、或手改坏成字符串/数字/列表/空 phrase → 一律空 dict，**不凭空多出一件没发生过的事** |
 | 她的一天只被身体推动，用户的话进不去日程：骂她一句、夸她一句，她正做着的事照走 | `note_interruption()` 是个**计数器**——只回答「刚才有没有人来过」，不回答「她经历了什么」。三道闸（安静间隔 45 分钟 / 冷却 1 小时 / 只看私聊）把真实对话全挡在外面，而 `on_message` 拿到的 `text` 根本没往下传 | `tests/test_v2290_events.py`（20 条：五个 kind 都能翻出话、同一天稳定不同天不同、冷却与保鲜期、一次性消费、被闸门挡回原样还回、群消息也记、`refresh_due` 能被事件触发、极性五条） | **极性不重复判**：kind 由 mood 层账本给（`_event_kind`），日程层只转交（`core_instance._note_schedule_event`）。在日程层再判一遍就会出现「两个情绪层各说各话」——插件说她被夸了、日程说她被骂了。**中性的话不进日程**（`abs(weight) < 1e-3` 直接返回），否则问句和客套也值得她重排，多用户部署里她整天在改主意。**群消息也记**：以前 `is_group=True` 直接 return，群里发生的事她完全不知道。真正的闸在日程层：保鲜期 `EVENT_TTL_SECONDS`（30 分钟）+ 冷却 `EVENT_COOLDOWN_SECONDS`（5 分钟），被连骂三句只算一件事。事件**不绕过**闸门/频率/预算，只是多一条进入 `refresh_due` 的路；睡着的那段已经在 `_due` 前面 return 了——被夸也不掀被子 |
-| 一句普通闲聊让「亲密次数」+1、好感 +5，「刚发生过」的冷却还被推到 5 小时后 | 词表里有裸的「做了」「进来」「要我」，而对象词表里有「你」「我」——「你做了什么」「你进来吧」「你要我怎么说」全都命中；同时 `note_occurrence` 写的是 `ccb_last_at`，而它正是 `evaluate` 的冷却锚点，一个键两种语义 | `tests/test_v2286_bilateral.py::FalsePositives`（谈论 vs 发生）、`KeySplit`（三个时间键互不覆盖）、`HerSide`（她的话只在场景里计数）、`GroupSilence`（群里不记账） | 记录层与状态机**是两条路，闸必须各有一份**：`evaluate` 的 `is_group` 硬闸挡不住 `on_message` 的记账，群里那句「你做了什么」原来照样改好感。三个时间键语义不同、不许合并：`ccb_last_at` = 上次发生（给人看）、`ccb_gate_at` = 冷却锚点（只在真进场景时写）、`ccb_event_dedup_at` = 一次事件只记一次（用户与她的话共用）。「在说这件事」≠「这件事发生了」：疑问/转述/打算用 `_CCB_TALK_GUARD` 挡在动作词**前面三个字**内，别放进整窗（那会误杀「我要你了」） |
-| 她先说出口的亲密、她主动推进的，`ccb_done_count` 一条都不算；她说「住手」场景照走 | 记账只有**一个入口**：`core.on_message`（用户说的话）。`note_her_reply` / `capture_reply_on_send` 只调 `note_spoke`，她的正文从未进过 `detect_occurrence`；`detect_refusal` 也只看用户那条 | `tests/test_v2286_bilateral.py::HerSide::test_her_words_count_inside_a_scene`、`test_her_words_are_ignored_outside_a_scene`、`test_her_refusal_ends_the_scene_and_is_remembered`、`test_her_playful_word_is_not_a_refusal` | 她那一侧必须有两道闸：**只在 `ccb_stage > 0` 时记**（她的回复是从注入里长出来的，不设闸就是自证——模型复述一句内心状态就能刷计数器），以及**拒绝用严格词表**（`detect_refusal_hard`：宽词表里的「讨厌」在她嘴里多半是撒娇，判错就是结束场景 + 30 分钟静默）。她拒绝 ≠ 没记录，是「不发生」：写 `ccb_refused_at` + `reset_scene`，不计数 |
-| 社交层从来看不到「有没有和对方亲密过」 | `CHANGELOG` v2.27.13 声称「契约快照多导出亲密次数/上次时间/上头值」，`link.py` 里一个都没有；契约的 `paths` 只有好感/称呼/上次互动/说过的话 | `tests/test_v2286_bilateral.py::Facade`（未知角色空、无记录给确定空、读不建壳、真值、`want_line` 受开关管） | 补的是**门面**不是契约：契约是角色级快照，塞 per-user 数据会让 state.json 随用户数线性涨（1000 人时已经 2.4 MB）。门面按需现算、走 `peek_user` 不建空壳、失败返回 `{}`。历史数据（次数/上次）与「她这会儿想不想」（`want_line`）分开授权——后者会变成一条主动消息，只有 `ccb_proactive` 打开时才给 |
-| 亲密场景里「她换一轮就忘了自己什么姿势」，深度描写前后矛盾 | 状态里只有 `ccb_stage` / `ccb_satisfy`，没有姿势、没有位置；深度是按阶段估的**当前值**，阶段一回退就出现「刚才撑到疼、现在还没到底」 | `tests/test_v2286_scene.py::Judgement`（命中/否定/歧义）、`Injection`（她的正文也要驱动状态）、`Depth::test_peak_depth_is_monotonic` | 姿势/位置**必须双向扫描**：绝大多数是她在正文里写出来的，只扫用户那句会漏掉大半。判不出就保持原值，一次都判不出就整段不出（兜底不报错）。**判错比不知道更出戏**——歧义就返回"不知道"，绝不猜。否定护栏只看命中词**前面** 4 个字（「别停」里的"停"在后面，那是鼓励）。深度用**这一场到过的最大值**，单调不减 |
-| 场景挂着过夜：第二天她还在「场景里」，没人能把它收掉 | `ccb_stage` 只有"数值掉下阈值"一个收场条件；到顶时旧代码只扣体力、不收场；也没有任何手动出口 | `tests/test_v2286_scene.py::Aftercare::test_peak_ends_the_scene_and_opens_the_window`、`Exit`（脱离 / 闲置 6 小时 / 精力见底） | 收场现在有三条路：到顶、闲置超时、精力见底（没有用户可见的手动指令，`ccb.reset_scene()` 只在内部调用）。**注意别把这三条并进 `scene_lapsed`**——那个函数的语义是"门槛真的掉下去了"，它决定了要不要清场景状态；冷却/封顶/群聊仍然不算结束（v2.27.17 的教训） |
-| 把年龄接进数值推导；或安全判断写宽了把人设全打掉 | 想用"看年龄就固定深度"这类推导；或把「哥哥」「妹妹」这类单独称谓当成血缘信号 | `tests/test_v2286_scene.py::Safety`（低龄词/年龄/血缘/**「哥哥」不误伤**、低龄人设连账都不记） | 年龄**只回答"是否成年"**，数值只来自静态配置。血缘只认**指向配对**的词（亲兄妹/父女/母子），单称不算。安全闸排在 `evaluate` 最前面，且注入与记账两条路各有自己的一份闸——只在状态机拦，账上会留下「发生过 N 次而场景一次没出」 |
-| 聊着天气突然冒出「约11cm/14cm·临界」——场景进了，可对话根本不在那儿 | 进门判断只看**数值**（亲近欲/好感够不够），从来不问"这一段在做什么"。而数值是常驻的，过线就进 | `tests/test_v2286_scene.py::SceneGate`（分数高/低、未知退回兜底、续场不拦）、`SceneScorePlumbing`（拿不到写 -1 不是 0、旧判断不能赶人、低分结束场景）；`tests/test_ccb.py::EndToEnd` 的 `_mood` 显式给兜底信号 | 进门判断分两层：**模型分是主力**（复用现成情绪批，多要一个 `scene` 字段，零新增调用），**关键词只在模型不可用时兜底**，而且兜底要"最近 15 分钟有亲密信号"而不是全放行。三条口径别改：① 模型分带 **30 分钟 TTL**，过期当"不知道"——模型默认 10 条一次，拿旧结论决定现在是最容易犯的错；② 拿不到分写 **-1（不知道）不是 0（明确闲聊）**，两者要分开处理；③ 结束场景只认**这一场开始之后**给出的判断（`ccb_scene_at > ccb_gate_at`），否则她刚进来就被旧结论赶出去。阈值 0.65/0.35 是滞回，别改成单阈值 |
-| 闲聊也会进场景；300 岁的精灵被当成 0 岁拒绝；状态段永远慢一拍；「告别」被判成否定 | 四处都**不报错**：兜底词面有泛词（继续/里面/要我）、年龄正则没有数字边界（`300岁` 里匹配出 `00岁`）、状态段在写场景档**之前**算、单字「别」按整词匹配（告/区/特…构词） | `tests/test_v2286_scene.py::AuditRegressions`（六条，一条一个症状） | ① 兜底词面只留明确指向性亲密的说法——「要我」在记账词表里已因误报被删过一次，别再放回来；② 年龄正则必须双向卡边界 `(?<!\d)(\d{1,2})(?!\d)`；③ 状态段只能在推进**之后**算，否则进场那轮整段不出、之后永远慢一拍；④ 单字否定要看前一个字是不是构词前缀，且要用**绝对位置**取前一字（窗口从「别」开始时相对位置拿不到）；⑤ 坑中坑：`"" in 任何串` 恒为 True，句首「别」必须单独判空 |
 
 ## v3.0.0 之后新增的守则
 
@@ -57,15 +48,14 @@
 | 症状 | 根因 | 守门测试 | 以后改这里要注意什么 |
 |---|---|---|---|
 | 好感只跌不涨：正常聊一个月反而更低 | 正向日额度 3.1、负向 4.5×1.2 = 5.4，涨得比掉慢一倍；再叠单句封顶与同类递减，长期必然向下 | `test_v301_growth.py::CapSymmetry`、`GrowthOverDays`；`test_v2272_throttle.py::test_normal_chat_grows` | 正向日额度**不许小于** `DAILY_NET_LOSS_CAP × LEDGER_NEGATIVE_AMPLIFY`。要收紧就两边一起收，别只削正向。 |
-| 脾气涨得比降快六倍，被点着一次压不回来；亲近欲到点直接跳回基线，ccb 永远「差一点」 | `AGGRESSION_DOWN_CAP` 只有 0.3（上行没有同等限制）；`_decay_record` 的 `ratio = 1.0 if elapsed >= duration` 让 libido/aggression 隔夜整段归位 | `test_v301_growth.py::CapSymmetry::test_aggression_can_fall_as_fast_as_it_rises`、`test_v22814_mood_balance.py::LibidoGainTest` | 三条轴的回落一律走半衰（`axis_hours = mood_decay_hours × 4`）；好感例外——它的时衰由账本自己做，别再叠第二遍。 |
+| 脾气涨得比降快六倍，被点着一次压不回来；亲近欲到点直接跳回基线，永远「差一点」 | `AGGRESSION_DOWN_CAP` 只有 0.3（上行没有同等限制）；`_decay_record` 的 `ratio = 1.0 if elapsed >= duration` 让 libido/aggression 隔夜整段归位 | `test_v301_growth.py::CapSymmetry::test_aggression_can_fall_as_fast_as_it_rises`、`test_v22814_mood_balance.py::LibidoGainTest` | 三条轴的回落一律走半衰（`axis_hours = mood_decay_hours × 4`）；好感例外——它的时衰由账本自己做，别再叠第二遍。 |
 | 离开一周回来，好感变回面板初始值：攒多久都白攒 | 情绪档案按 `mood_data_retention_days`（默认 7 天）整条删除，`base_affection` 一起没了 | `test_v301_growth.py::RelationshipFloorSurvivesPruning` | 清档只清明细（账本/记忆/标签），关系基线搬进 `user_state["base_affection_kept"]`；手动 `set_affection` 与 `reset` 必须把它清掉。 |
 | 当日额度攒满一次就再也不重置（正向尤其致命） | 正向日键读 `clock.today_str()`，没有时钟时记下的日期是空串，而空串永远等于空串 | `test_v301_growth.py::DailyBudget` | 正负两侧共用 `_day_key()`，取不到时钟按账本时间兜底；判不出日期时宁可当天不封顶，也不要把额度记在空日期上。 |
-| 出厂就挂着两条红的：ccb 关掉时注入里仍能搜到「欲望」；full 模式那句的显著度只有 4.0 | 断言拿裸词「欲望」去找，而身体状态句本来就会写「社交的欲望也在抬头」；full 模式先命中那句，量到的是它的 4.0 而不是常驻句的 9.5 | `test_v2287_ccb_presence.py::HardGates`、`Significance` | 断言认常驻句自己的措辞（「她此刻的欲望」/「她此刻没有那个心思」/「她正在亲密里」/「她还在余韵里」），别用裸词——别的服务也会合法地用同一个词。 |
 | 精力白天怎么都不掉，一直顶在满格，上班、熬夜都看不出累 | 精力落盘按 1 位小数（`round(energy, 1)`），而默认身体 tick 是 60 秒、上班每分钟只掉约 0.045，每一格都被四舍五入吃掉，值永远等于上一格 | `test_services.py::EnergyTest::test_per_minute_ticks_accumulate` | 状态数值的落盘精度必须细于「一个 tick 的最小增量」：改 tick 间隔（`body_tick_seconds`）或日程速率时重算一次；面板显示再单独 `round`，不要靠降低存储精度来图好看。 |
 
 ## v3.0.2 之后新增的守则
 
-这些是 v3.0.2 修掉的、删掉一行就会回来的毛病。动日程/睡眠/亲密提示/配置面板前先看用例：
+这些是 v3.0.2 修掉的、删掉一行就会回来的毛病。动日程/睡眠/表达提示/配置面板前先看用例：
 
 | 症状 | 根因 | 守门测试 | 以后改这里要注意什么 |
 |---|---|---|---|
@@ -73,9 +63,6 @@
 | 睡了一整夜睡眠债还是满的，第二天继续补觉 | 攒债 `sleep_debt_gain_per_hour`（默认 8/7 ≈ 1.14/h）是还债 `SLEEP_DEBT_RELIEF_PER_HOUR`（0.5/h）的两倍多，顶到 `SLEEP_DEBT_CAP` 就再也回不来 | `test_v302_sleep_recognition.py::SleepDebtTest` | 还债速率取 `max(SLEEP_DEBT_RELIEF_PER_HOUR, cfg.sleep_debt_gain_per_hour)`：改攒债速率时必须一起看还债，别让「睡一觉」变成负收益。 |
 | 模型一次参数类报错（4xx）之后整晚都走本地模板日程 | 任何非 OK 结局都进 `_enter_cooldown`，而日程冷却默认 30 分钟；两个供应商都冷却 = 一次都不再试 | `test_v302_sleep_recognition.py::PermanentFailureCooldownTest` | 永久性失败（重试也没用的 4xx）冷却上限 `PERMANENT_FAILURE_COOLDOWN_SECONDS` = 180 秒；瞬时错误仍按 `*_provider_cooldown_minutes` 走。别把两类混成一个时长。 |
 | 本地兜底日程一整天只安排睡觉：睡够了也接着排「睡一觉」 | `dynamic_segment` 不知道今天已经睡了多久，只要当前是夜间/压力高就往睡段走 | `test_v302_sleep_recognition.py::DynamicSegmentWakeUpTest`、`SleepingMinutesTest` | 「已经睡了多久」由 `schedule.sleeping_minutes()` 用 `slot_sleeps` 连续累加给出；醒来门槛 `max(WAKE_AFTER_SLEEP_MIN_MINUTES=240, sleep_need_hours × 60)`。两个数都要跟着 `sleep_need_hours` 一起想。 |
-| 注入说「她已经到了会忍不住的那条线」，实际亲密场景一道门槛都没过 | 欲望提示只算亲近欲/基线，完全不看好感、精力与冷却，与 `ccb.evaluate` 不是同一套数 | `test_v302_ccb_truth.py::ClaimImpliesTheSceneWouldOpen`、`DesiredButNotYet` | `ccb.gate_gaps()` 是**唯一**真源：`_values_hold`、`scene_status` 的 blockers、注入文案都从它取值。新增任何门槛先加进 `gate_gaps`，再改三处文案。 |
-| 白名单外的人仍能在 `/你的状态` 看到裸的「亲近欲 41/50」 | 状态页在「亲密」段为空时会退回显示裸数字（`if not intimate: out.append(row("亲近欲" ...))`） | `test_v302_ccb_whitelist.py::PanelHidden` | `ccb.allowed_for()` 读不到配置一律放行（挡错 = 功能整条消失）；名单外既不能出「亲密」段，也不能退回裸数值——那正是这份名单要挡的东西。 |
-| 关掉 `ccb`/`mood_enabled` 之后，下面那几十项照样铺满面板 | `_conf_schema.json` 没有任何 `condition`，面板只认「有没有这一项」 | `test_v302_schema_conditions.py` | `condition` 的值类型必须与主开关默认值一致（前端是严格 `!==`，写成 `"true"` 等于永久隐藏）；主开关自己绝不能加 `condition`；新增从属项时一并加上，否则面板又会长回去。 |
 
 ## v3.0.5 之后新增的守则
 
@@ -148,7 +135,7 @@
 于是 AstrBot 只能回退显示 QQ 号。
 
 695 个发件人里昵称含「关系/分组词」的只有 1 个，是对方自己起的昵称（其 QQ 号已隐去）。
-没有任何插件调用过 `set_friend_category`（ccb_plus 只读 `get_stranger_info`；
+没有任何插件调用过 `set_friend_category`（旧插件只读 `get_stranger_info`；
 relationship 的 `delete_friend`/`set_group_leave` 是删好友/退群，与分组无关且需命令触发；
 user_tag 的「网友」是它自己关系库的 DEPRECATED 项，完全不碰 OneBot API）。
 
